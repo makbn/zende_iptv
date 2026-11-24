@@ -3,8 +3,6 @@ import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth/gate-api";
 import { prisma } from "@/lib/db/prisma";
-import { invalidateThreadfinCatalogCache } from "@/lib/threadfin/catalog";
-import { scheduleThreadfinSync } from "@/lib/threadfin/sync";
 
 export const runtime = "nodejs";
 
@@ -26,8 +24,6 @@ export async function DELETE(
 
   if (parsed.data.kind === "favorites") {
     const result = await prisma.userFavorite.deleteMany({ where: { userId: id } });
-    invalidateThreadfinCatalogCache();
-    scheduleThreadfinSync();
     return NextResponse.json({ ok: true, removed: result.count });
   }
 

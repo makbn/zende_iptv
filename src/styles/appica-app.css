@@ -79,6 +79,16 @@ html[data-tv-input="remote"] body {
   line-height: 1.45;
 }
 
+/* 10-foot legibility floor: never render body copy below ~20px at 1080p. */
+html[data-tv-input="remote"] :is(.text-xs, .text-\[10px\], .text-\[11px\], .text-\[12px\]) {
+  font-size: 1.1rem;
+  line-height: 1.4;
+}
+html[data-tv-input="remote"] .text-sm {
+  font-size: 1.15rem;
+  line-height: 1.45;
+}
+
 html[data-tv-input="remote"] :is(*, *::before, *::after) {
   scrollbar-width: none;
 }
@@ -2164,4 +2174,21 @@ html[data-tv-input="remote"] .stream-title-name {
   .rec-spotlight-card:hover {
     transform: none;
   }
+}
+
+/* Logo-only artwork (live channels, posters): show it contained on a tinted field
+   instead of stretching a tiny logo into a blurred full-bleed backdrop. */
+.tv-home-hero-art.is-logo .tv-home-hero-art-image {
+  left: auto;
+  right: 12%;
+  top: 22%;
+  width: 30%;
+  height: 46%;
+  object-fit: contain;
+  object-position: center;
+}
+
+.tv-home-hero-art.is-logo .tv-home-hero-art-image.is-visible,
+html[data-tv-input="remote"] .tv-home-hero-art.is-logo .tv-home-hero-art-image.is-visible {
+  opacity: 0.95;
 }

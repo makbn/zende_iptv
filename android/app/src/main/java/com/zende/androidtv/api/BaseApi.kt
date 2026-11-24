@@ -24,7 +24,11 @@ import com.zende.androidtv.model.RefreshRequest
 import com.zende.androidtv.model.StartRecordingRequest
 import com.zende.androidtv.model.SeriesInfo
 import com.zende.androidtv.model.IntroResponse
+import com.zende.androidtv.model.PlaybackPositionRequest
+import com.zende.androidtv.model.SelectAudioTrackRequest
+import com.zende.androidtv.model.SelectAudioTrackResponse
 import com.zende.androidtv.model.StreamSession
+import com.zende.androidtv.model.StreamSessionDetail
 import com.zende.androidtv.model.StreamSessionRequest
 import com.zende.androidtv.model.SubtitleLoadRequest
 import com.zende.androidtv.model.SubtitleLoadResponse
@@ -52,6 +56,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -192,7 +197,8 @@ interface ZendeService {
     ): CatalogResponse
     @GET("api/channels/search") suspend fun search(@Query("q") query: String, @Query("limit") limit: Int = 60): List<Channel>
     @GET("api/xtream/series-info") suspend fun seriesInfo(
-        @Query("url") url: String,
+        @Query("url") url: String? = null,
+        @Query("seriesId") seriesId: String? = null,
         @Query("tvgId") tvgId: String? = null,
         @Query("channelId") channelId: String? = null,
         @Query("title") title: String? = null,
@@ -214,6 +220,12 @@ interface ZendeService {
     @GET("api/recordings/overview") suspend fun recordings(): RecordingsOverview
     @POST("api/recordings/start") suspend fun startRecording(@Body request: StartRecordingRequest): JsonObject
     @POST("api/stream/session") suspend fun createStream(@Body request: StreamSessionRequest): StreamSession
+    @GET("api/stream/session/{id}") suspend fun streamSession(@Path("id") id: String): StreamSessionDetail
+    @PATCH("api/stream/session/{id}") suspend fun selectAudioTrack(
+        @Path("id") id: String,
+        @Body request: SelectAudioTrackRequest,
+    ): SelectAudioTrackResponse
+    @POST("api/user/playback-position") suspend fun savePlaybackPosition(@Body request: PlaybackPositionRequest): JsonObject
     @GET("api/subtitles/search") suspend fun searchSubtitles(
         @Query("imdbId") imdbId: String? = null,
         @Query("tmdbId") tmdbId: String? = null,

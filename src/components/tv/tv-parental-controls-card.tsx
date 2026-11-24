@@ -20,8 +20,6 @@ type ParentalSettingsResponse = {
   unlocked: boolean;
   locked: boolean;
   canManage: boolean;
-  plexSyncOk?: boolean | null;
-  plexSyncError?: string | null;
 };
 
 function splitPatterns(value: string): string[] {
@@ -109,11 +107,7 @@ export function TvParentalControlsCard() {
       setNewPin("");
       setConfirmPin("");
       setClearPin(false);
-      setHint(
-        data.plexSyncOk === false
-          ? `Policy saved, but Plex refresh failed: ${data.plexSyncError ?? "refresh Threadfin manually"}`
-          : "Global policy saved. Browser sessions were re-locked and the Plex lineup was refreshed.",
-      );
+      setHint("Global policy saved. Browser sessions were re-locked.");
       notifyParentalAccessChanged();
       await loadSettings();
     } finally {
@@ -213,8 +207,7 @@ export function TvParentalControlsCard() {
                 Enable the global parental filter
               </span>
               <span className="mt-1 block text-[13px] leading-relaxed text-foreground-intense">
-                A policy change immediately invalidates every existing session unlock and refreshes
-                the Threadfin/Plex lineup.
+                A policy change immediately invalidates every existing session unlock.
               </span>
             </span>
           </label>

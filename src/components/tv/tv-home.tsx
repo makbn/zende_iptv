@@ -258,7 +258,11 @@ function HomeHero({
       className="tv-home-hero"
       aria-labelledby="tv-home-hero-title"
     >
-      <div className="tv-home-hero-art" aria-hidden>
+      <div
+        className={cn("tv-home-hero-art", !metadata?.backdropUrl && "is-logo")}
+        style={!metadata?.backdropUrl ? { background: gradientFromChannelName(title) } : undefined}
+        aria-hidden
+      >
         {layerA ? (
           <img
             className={cn(

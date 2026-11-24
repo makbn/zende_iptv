@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
 import { isTvEnvironment } from "@/lib/tv/tv-environment";
@@ -13,7 +14,27 @@ const FOCUSABLE_SELECTOR = [
   "video[controls]",
   "[tabindex]:not([tabindex='-1'])",
   "[role='button']",
+  "[role='checkbox']:not([aria-disabled='true'])",
+  "[role='switch']:not([aria-disabled='true'])",
 ].join(",");
+
+/**
+ * Controls that remote Select/OK should activate via `.click()`.
+ * Includes checkboxes/switches: Base UI (and HTML) treat Enter as form-submit,
+ * not toggle — TV remotes send Enter/keyCode 23 for OK, not Space.
+ */
+const REMOTE_ACTIVATE_SELECTOR = [
+  "button",
+  "a[href]",
+  "[role='button']",
+  "[role='menuitem']",
+  "[role='tab']",
+  "[role='combobox']",
+  "[role='checkbox']",
+  "[role='switch']",
+  "input[type='checkbox']",
+  "input[type='radio']",
+].join(", ");
 
 const OVERLAY_SELECTOR = [
   "[role='dialog']",
@@ -484,10 +505,21 @@ function focusGroupNeighbor(
 }
 
 function firstContentLayoutElement(candidates: HTMLElement[]): HTMLElement | null {
-  return candidates.find((candidate) => {
+  const inContentLayout = (candidate: HTMLElement) => {
     const layout = candidate.closest<HTMLElement>("[data-tv-layout]");
     return Boolean(layout?.closest("main") && !layout.hasAttribute("data-tv-skip-initial"));
-  }) ?? null;
+  };
+  // Prefer something the viewer can actually see: a bottom-anchored strip can be first in DOM
+  // order yet sit below the screen, which left the remote "focused" on an invisible control.
+  const onScreen = (candidate: HTMLElement) => {
+    const rect = candidate.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight - 8;
+  };
+  return (
+    candidates.find((candidate) => inContentLayout(candidate) && onScreen(candidate)) ??
+    candidates.find(inContentLayout) ??
+    null
+  );
 }
 
 function firstFocusableInMain(): HTMLElement | null {
@@ -756,6 +788,64 @@ function closeTizenApplication(): void {
 
 /** Shared D-pad behavior for installed TV shells and modern TV browsers. */
 export function TvSpatialNavigation() {
+  const pathname = usePathname();
+
+  // The mount-time initial focus below only runs once. After a client-side route change the
+  // focused card is unmounted with the old page, so focus fell to <body> and the first D-pad
+  // press was wasted (nothing visibly focused). Give every new page an on-screen entry point.
+  useEffect(() => {
+    if (!isTvEnvironment()) return;
+    let finished = false;
+    let observer: MutationObserver | null = null;
+    let timer: number | null = null;
+    const finish = () => {
+      finished = true;
+      observer?.disconnect();
+      if (timer !== null) window.clearTimeout(timer);
+    };
+    const attempt = () => {
+      if (finished) return;
+      const active = document.activeElement;
+      // Entry focus can be chosen while the page is still laying out and then be pushed below the
+      // screen by content that arrives later (Favorites). Keep watching briefly and re-pick it.
+      const activeOnScreen = (() => {
+        if (!(active instanceof HTMLElement) || active === document.body || !active.isConnected) return false;
+        const rect = active.getBoundingClientRect();
+        return isVisible(active) && rect.bottom > 0 && rect.top < window.innerHeight - 8;
+      })();
+      // Stay subscribed (until the 3s timer) so a later layout shift is still caught.
+      if (activeOnScreen) return;
+      const candidates = focusableElements();
+      const preferred =
+        document.querySelector<HTMLElement>("main [data-tv-initial-focus]") ??
+        document.querySelector<HTMLElement>("[data-tv-initial-focus]");
+      const entry =
+        preferred && candidates.includes(preferred) ? preferred : firstContentLayoutElement(candidates);
+      if (!entry) return;
+      focusTvElement(entry);
+      entry.scrollIntoView({ behavior: "auto", block: "nearest", inline: "start" });
+      finish();
+    };
+    // Coalesce DOM churn to one check per frame; slow data (favorites, library) can arrive
+    // several seconds after the route renders, so keep watching well past the first paint.
+    let scheduled: number | null = null;
+    const schedule = () => {
+      if (scheduled !== null || finished) return;
+      scheduled = window.requestAnimationFrame(() => {
+        scheduled = null;
+        attempt();
+      });
+    };
+    observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    timer = window.setTimeout(finish, 8000);
+    schedule();
+    return () => {
+      if (scheduled !== null) window.cancelAnimationFrame(scheduled);
+      finish();
+    };
+  }, [pathname]);
+
   useEffect(() => {
     if (!isTvEnvironment()) return;
     document.documentElement.dataset.tvInput = "remote";
@@ -876,11 +966,7 @@ export function TvSpatialNavigation() {
           }
           return;
         }
-        if (
-          active &&
-          !active.matches("[data-tv-card]") &&
-          active.matches("button, a[href], [role='button'], [role='menuitem'], [role='tab'], [role='combobox']")
-        ) {
+        if (active && !active.matches("[data-tv-card]") && active.matches(REMOTE_ACTIVATE_SELECTOR)) {
           event.preventDefault();
           event.stopPropagation();
           active.click();

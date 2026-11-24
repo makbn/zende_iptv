@@ -114,8 +114,19 @@ export async function GET(
       : null;
   // When the user picks an alternate audio track that the browser cannot switch
   // live, remux through the compatibility transcoder with `-map 0:a:N`.
+  // Samsung's web UI decodes MKV (incl. HEVC/HDR10) natively: direct play keeps HDR in the TV's
+  // own pipeline and skips the slow CPU encode; the player falls back to the transcoder on error.
+  const tizenDirectMkv =
+    ext === ".mkv" &&
+    selectedAudioIndex == null &&
+    /Tizen/i.test(request.headers.get("user-agent") ?? "");
+  // The native AVPlay app opts in explicitly: it switches audio/subtitle tracks itself, so a
+  // server remux would only drop HDR and add a slow encode. Browsers keep the old behaviour.
+  const nativeAvplay = request.headers.get("x-zende-client") === "avplay";
   const needsBrowserTranscode =
     mode === "progressive" &&
+    !nativeAvplay &&
+    !tizenDirectMkv &&
     (ext === ".mkv" || selectedAudioIndex != null);
   const historyKey = await hashStreamUrl(session.upstreamRootUrl);
   const resumePositionSeconds =

@@ -1,6 +1,6 @@
 # Zende
 
-**Zende** is a self-hosted **IPTV hub**: an Appica-based, TV- and phone-friendly web UI with a **server-side stream relay**, a relational **multi-provider catalog**, **per-channel VPN / proxy routing**, **DVR recordings** (ffmpeg), **VOD subtitles**, **phone→TV remote control**, **channel health**, **EPG**, **Threadfin** for Plex/Jellyfin Live TV, and an **Xtream-compatible portal** for apps like TiviMate.
+**Zende** is a self-hosted **IPTV hub**: an Appica-based, TV- and phone-friendly web UI with a **server-side stream relay**, a relational **multi-provider catalog**, **per-channel VPN / proxy routing**, **DVR recordings** (ffmpeg), **VOD subtitles**, **phone→TV remote control**, **channel health**, **EPG**, and an **Xtream-compatible portal** for apps like TiviMate.
 
 The browser does not pull raw provider URLs for playback—sessions go through **`/api/stream/proxy/...`**, where the server applies your proxy, cookies, and HLS rewrites. Zende does not host or transcode third-party streams; it orchestrates access to URLs you supply.
 
@@ -22,7 +22,6 @@ The browser does not pull raw provider URLs for playback—sessions go through *
 | **QR login** | On the TV login screen, scan a **QR code** with your phone to approve sign-in (or enter credentials on mobile). |
 | **VPN / proxy per channel** | **Settings → VPN Proxies**: direct proxies or **Gluetun** (NordVPN, ExpressVPN, ProtonVPN, custom OpenVPN/WireGuard). Assign channels by URL hash so only those streams use that exit. |
 | **IPTV apps** | **Settings → Integrations**: portal credentials for **Xtream-style** clients — `player_api.php`, `get.php`, `xmltv.php`, `/live/...` on the same host. |
-| **Plex / Jellyfin DVR** | Docker Compose runs **[Threadfin](https://github.com/Threadfin/Threadfin)** alongside Zende. Zende auto-feeds Live + Movies + Shows as an M3U; Plex adds Threadfin as an **HDHomeRun** on port **34400**. Setup details are in **Settings → Integrations**. |
 | **Recordings** | Start or schedule captures from the UI; **ffmpeg** records through the **same relay** as playback (VPN/cookies apply). Metadata in SQLite; MP4s on disk — in Docker, **`ZENDE_RECORDINGS_DIR=/data/recordings`** on the **`zende-data`** volume. |
 | **Subtitles (VOD)** | Search and load external subtitles via **Wyzie** (+ optional **TMDB** title match) in **Settings → Integrations**. Search results and loaded VTT tracks are **cached ~7 days** on disk (`ZENDE_SUBTITLES_DIR`, default `/data/subtitles` in Docker). |
 | **Channel health** | Registry sync, probes, aggregates (tiers), optional **cron**-style jobs (`CRON_SECRET`). |
@@ -36,7 +35,7 @@ User-added streams are not flattened into a shared JSON catalog. The runtime cat
 - **`IptvProvider`** stores a named source, source kind, connection details, enabled state, and timestamps.
 - **`IptvProviderChannel`** stores a generated channel ID, provider foreign key, provider-scoped external key, playback URL, content type, EPG metadata, artwork, language, group, description, owner, and timestamps.
 
-Channel identity is based on the database row and provider relationship—not the display name. Consequently, identical names and even identical upstream URLs can coexist when they belong to different providers. Playback, series lookup, VOD metadata, Library, Guide, Threadfin, and provider management retain this relationship.
+Channel identity is based on the database row and provider relationship—not the display name. Consequently, identical names and even identical upstream URLs can coexist when they belong to different providers. Playback, series lookup, VOD metadata, Library, Guide, and provider management retain this relationship.
 
 Manual URLs and pasted playlists also use this provider/channel schema through the manual-provider adapter. The former `ManualChannelsStore` JSON payload is read only by the one-time upgrade script, migrated transactionally, and emptied; application runtime paths do not read or write it.
 
@@ -87,11 +86,6 @@ For production, set a strong **`AUTH_JWT_SECRET`** in `.env`. Behind a reverse p
 | `ZENDE_EPG_GUIDE_URLS` | Optional comma-separated XMLTV guide URLs. |
 | `PUBLIC_APP_URL` | Force public origin for rewritten stream URLs when proxy headers are missing. |
 | `DOCKER_PUBLISH` | Bind a specific host IP/port (e.g. `192.168.1.50:8077:8077`). |
-| `ZENDE_THREADFIN_PUBLIC_HOST` | LAN hostname/IP Plex should use for Threadfin (default: request host). |
-| `ZENDE_THREADFIN_PUBLIC_BASE_URL` | Optional full public proxy base, including a path (for example `https://example.com/thf`). |
-| `ZENDE_THREADFIN_PUBLIC_PORT` | Threadfin published port (default `34400`). |
-| `ZENDE_THREADFIN_MAX_CHANNELS` | Plex-safe Threadfin lineup cap (default and maximum `480`). |
-| `THREADFIN_PUBLISH` | Host publish for Threadfin (default `34400:34400`). |
 
 Full reference: [Advanced setup](docs/ADVANCED.md).
 
@@ -123,7 +117,7 @@ npm run test:recording   # recording-focused checks
 
 ## Summary
 
-Zende is a **self-hosted IPTV control plane**: a relational multi-provider catalog, relayed playback and recordings through your server, optional per-channel VPN exits, phone remote + QR login, VOD subtitles, Threadfin for Plex/Jellyfin, and Xtream-compatible portals—without redistributing stream content.
+Zende is a **self-hosted IPTV control plane**: a relational multi-provider catalog, relayed playback and recordings through your server, optional per-channel VPN exits, phone remote + QR login, VOD subtitles, and Xtream-compatible portals—without redistributing stream content.
 
 ## Disclaimer
 

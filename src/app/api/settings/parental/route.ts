@@ -11,8 +11,6 @@ import {
   saveParentalPolicy,
   verifyParentalPin,
 } from "@/lib/parental/parental-control-store";
-import { isThreadfinSyncEnabled } from "@/lib/threadfin/config";
-import { syncThreadfin } from "@/lib/threadfin/sync";
 
 export const runtime = "nodejs";
 
@@ -77,20 +75,7 @@ export async function PATCH(request: Request) {
   }
 
   const policy = await saveParentalPolicy(parsed.data);
-  invalidateXtreamCatalogCache({ scheduleThreadfin: false });
-
-  let plexSyncOk: boolean | null = null;
-  let plexSyncError: string | null = null;
-  if (isThreadfinSyncEnabled()) {
-    try {
-      const result = await syncThreadfin({ skipWait: true });
-      plexSyncOk = result.ok;
-      plexSyncError = result.error ?? null;
-    } catch (error) {
-      plexSyncOk = false;
-      plexSyncError = error instanceof Error ? error.message : "Threadfin refresh failed";
-    }
-  }
+  invalidateXtreamCatalogCache();
 
   const response = NextResponse.json({
     ok: true,
@@ -98,8 +83,6 @@ export async function PATCH(request: Request) {
     unlocked: !isParentalPolicyActive(policy),
     locked: isParentalPolicyActive(policy),
     canManage: true,
-    plexSyncOk,
-    plexSyncError,
   });
   clearParentalUnlockCookie(response);
   return response;

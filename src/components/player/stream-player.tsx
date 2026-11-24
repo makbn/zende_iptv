@@ -562,8 +562,17 @@ export function StreamPlayer(
             mediaErrorStage = 0;
           };
 
+          // Recovery paths reload the source; without this the VOD restarts at 0:00.
+          let lastGoodTime = 0;
+          const trackGoodTime = () => {
+            if (!video.seeking && video.currentTime > 0.5) lastGoodTime = video.currentTime;
+          };
+          video.addEventListener("timeupdate", trackGoodTime);
+          const recoverFrom = () => (hlsIsLive ? -1 : lastGoodTime > 0.5 ? lastGoodTime : -1);
+
           const hardResetMediaElement = (thenReloadSource: boolean) => {
             if (!hls || cancelled) return;
+            const resumeFrom = recoverFrom();
             clearMediaHardResetTimer();
             hls.stopLoad();
             hls.detachMedia();
@@ -577,7 +586,7 @@ export function StreamPlayer(
                 hls.loadSource(activeSrc);
               }
               hls.attachMedia(video);
-              hls.startLoad();
+              hls.startLoad(resumeFrom);
             }, 80);
           };
 
@@ -629,6 +638,7 @@ export function StreamPlayer(
 
           const attachHlsInstance = (configOverrides?: Partial<HlsConfig>) => {
             if (!HlsModule || cancelled) return;
+            const resumeFrom = recoverFrom();
             destroyHlsInstance();
             mediaErrorStage = 0;
             hlsLoadStoppedForPause = false;
@@ -639,6 +649,7 @@ export function StreamPlayer(
                 ? COMPATIBILITY_TRANSCODE_HLS_CONFIG
                 : undefined),
               ...hlsConfigExtra,
+              ...(resumeFrom > 0 ? { startPosition: resumeFrom } : undefined),
               ...configOverrides,
             });
             hls.on(HlsCtor.Events.MANIFEST_PARSED, onManifestParsed);
@@ -819,9 +830,10 @@ export function StreamPlayer(
                   // A fatal manifest/level error stops hls.js's loader. Merely
                   // calling startLoad() leaves it on a black frame; reload the
                   // same backend-only source so it requests the shared snapshot.
+                  const resumeFrom = recoverFrom();
                   hls.stopLoad();
                   hls.loadSource(activeSrc);
-                  hls.startLoad();
+                  hls.startLoad(resumeFrom);
                 }
               }, 3_000 * networkRetries);
               return;

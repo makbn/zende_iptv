@@ -244,6 +244,45 @@ data class StreamSessionMeta(
     val hasNext: Boolean? = null,
     val previous: PlaybackNeighborRef? = null,
     val next: PlaybackNeighborRef? = null,
+    val audioTracks: List<PlaybackAudioTrack>? = null,
+    val selectedAudioIndex: Int? = null,
+    val hdrToneMap: Boolean? = null,
+)
+
+@Serializable
+data class PlaybackAudioTrack(
+    val index: Int = 0,
+    val label: String = "",
+    val language: String? = null,
+)
+
+@Serializable
+data class StreamSessionDetail(
+    val title: String = "",
+    val logo: String? = null,
+    val group: String? = null,
+    val historyKey: String? = null,
+    val resumePositionSeconds: Double? = null,
+    val playbackUrl: String = "",
+    val playbackMode: String? = null,
+    val transcoded: Boolean = false,
+    val playback: StreamSessionMeta? = null,
+)
+
+@Serializable
+data class SelectAudioTrackRequest(val selectedAudioIndex: Int)
+
+@Serializable
+data class SelectAudioTrackResponse(
+    val ok: Boolean = false,
+    val selectedAudioIndex: Int? = null,
+    val playback: StreamSessionMeta? = null,
+)
+
+@Serializable
+data class PlaybackPositionRequest(
+    val sessionId: String,
+    val positionSeconds: Double,
 )
 
 @Serializable

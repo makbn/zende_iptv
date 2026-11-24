@@ -33,7 +33,7 @@ describe("hdhr config", () => {
 });
 
 describe("hdhr discover", () => {
-  it("matches Threadfin-style fields", () => {
+  it("matches HDHomeRun-style fields", () => {
     vi.stubEnv("AUTH_JWT_SECRET", "plex-test");
     vi.stubEnv("PUBLIC_APP_URL", "");
     const req = new Request("http://192.168.1.50:8077/discover.json", {

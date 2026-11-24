@@ -12,6 +12,8 @@ const required = [
   "tizen/icon.png",
   "tizen/index.html",
   "tizen/app.js",
+  "tizen/qrcode.js",
+  "tizen/hls.min.js",
   "tizen/configured-server.js",
 ];
 

@@ -61,11 +61,27 @@ function resolveHdrToneMapKind(
   if (!pending) {
     pending = probeUpstreamVideoColor(inputUrl, {
       headers: internalHeaders,
-      // Keep probe short — startup delay here is dead air before the first segment.
-      timeoutMs: 1800,
+      // Upstream + Seatbelt spawn can exceed the old 1.8s budget; timing out
+      // used to silently disable tone-map even when the client opted in.
+      timeoutMs: 6000,
     })
-      .then((probe) => (probe.needsToneMap ? probe.kind : null))
-      .catch(() => null);
+      .then((probe) => {
+        if (probe.ok) {
+          return probe.needsToneMap ? probe.kind : null;
+        }
+        // Opt-in must not become a no-op when ffprobe is slow/unavailable —
+        // that was washing HDR titles back to unmapped Rec.709 remux.
+        log.warn("HDR color probe inconclusive; applying pq for opted-in tone-map", {
+          sessionId,
+        });
+        return "pq";
+      })
+      .catch(() => {
+        log.warn("HDR color probe failed; applying pq for opted-in tone-map", {
+          sessionId,
+        });
+        return "pq" as HdrToneMapKind;
+      });
     hdrProbeCache.set(sessionId, pending);
   }
   return pending;

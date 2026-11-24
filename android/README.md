@@ -21,7 +21,7 @@ run the Next.js backend on the television.
 ## Build
 
 The build target determines the default server URL. The physical-TV target always defaults to
-`https://live.makbn.com`; the emulator target uses `10.0.2.2` to reach the host machine. Copy
+`https://zende.example.com`; the emulator target uses `10.0.2.2` to reach the host machine. Copy
 `.env.example` to `.env` only when you need to override either endpoint locally.
 
 ```bash

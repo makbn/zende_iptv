@@ -46,7 +46,7 @@ export type ProviderGuideSearchMatches = {
 };
 
 export type ProviderXmltvIndex = {
-  /** Compatibility maps used by Threadfin when provider ownership is unavailable. */
+  /** Compatibility maps used by clients when provider ownership is unavailable. */
   channelNames: Map<string, string>;
   programmesByChannel: Map<string, ProviderXmltvProgramme[]>;
   /** Provider-scoped maps used by Guide so duplicate EPG ids never collide. */

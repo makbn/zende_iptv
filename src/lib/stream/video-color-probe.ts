@@ -29,6 +29,8 @@ export type HdrToneMapKind = "pq" | "hlg" | "bt2020";
 export type VideoColorProbe = {
   needsToneMap: boolean;
   kind: HdrToneMapKind | null;
+  /** False when ffprobe timed out, crashed, or returned unusable data. */
+  ok: boolean;
 };
 
 /**
@@ -39,28 +41,28 @@ export function classifyVideoHdrToneMap(
   stream: FfprobeVideoStream | null | undefined,
 ): VideoColorProbe {
   if (!stream || stream.codec_type !== "video") {
-    return { needsToneMap: false, kind: null };
+    return { needsToneMap: false, kind: null, ok: false };
   }
   const transfer = (stream.color_transfer ?? "").toLowerCase();
   if (transfer === "smpte2084" || transfer === "smpte428") {
-    return { needsToneMap: true, kind: "pq" };
+    return { needsToneMap: true, kind: "pq", ok: true };
   }
   if (transfer === "arib-std-b67") {
-    return { needsToneMap: true, kind: "hlg" };
+    return { needsToneMap: true, kind: "hlg", ok: true };
   }
   const primaries = (stream.color_primaries ?? "").toLowerCase();
   const space = (stream.color_space ?? "").toLowerCase();
   const sides = stream.side_data_list ?? [];
   if (sides.some((s) => HDR_SIDE_DATA.test(s.side_data_type ?? ""))) {
-    return { needsToneMap: true, kind: "pq" };
+    return { needsToneMap: true, kind: "pq", ok: true };
   }
   if (
     (primaries.includes("2020") || space.includes("2020")) &&
     /p10|p12|p16/.test(stream.pix_fmt ?? "")
   ) {
-    return { needsToneMap: true, kind: "bt2020" };
+    return { needsToneMap: true, kind: "bt2020", ok: true };
   }
-  return { needsToneMap: false, kind: null };
+  return { needsToneMap: false, kind: null, ok: true };
 }
 
 /** @deprecated Prefer classifyVideoHdrToneMap for transfer-aware filters. */
@@ -78,7 +80,7 @@ export async function probeUpstreamVideoColor(
   upstreamUrl: string,
   opts?: { timeoutMs?: number; headers?: string },
 ): Promise<VideoColorProbe> {
-  if (!isFfmpegAvailable()) return { needsToneMap: false, kind: null };
+  if (!isFfmpegAvailable()) return { needsToneMap: false, kind: null, ok: false };
   const timeoutMs = Math.max(500, opts?.timeoutMs ?? 4000);
   const args = [
     "-v",
@@ -105,7 +107,7 @@ export async function probeUpstreamVideoColor(
     let stdout = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      resolve({ needsToneMap: false, kind: null });
+      resolve({ needsToneMap: false, kind: null, ok: false });
     }, timeoutMs);
     child.stdout?.on("data", (chunk: Buffer | string) => {
       stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
@@ -113,7 +115,7 @@ export async function probeUpstreamVideoColor(
     });
     child.on("error", () => {
       clearTimeout(timer);
-      resolve({ needsToneMap: false, kind: null });
+      resolve({ needsToneMap: false, kind: null, ok: false });
     });
     child.on("close", () => {
       clearTimeout(timer);
@@ -121,7 +123,7 @@ export async function probeUpstreamVideoColor(
         const parsed = JSON.parse(stdout) as { streams?: FfprobeVideoStream[] };
         resolve(classifyVideoHdrToneMap(parsed.streams?.[0]));
       } catch {
-        resolve({ needsToneMap: false, kind: null });
+        resolve({ needsToneMap: false, kind: null, ok: false });
       }
     });
   });

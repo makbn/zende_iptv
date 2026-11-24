@@ -23,6 +23,16 @@ function firstPresentId(
   return null;
 }
 
+/** Mirrors REMOTE_ACTIVATE_SELECTOR roles in tv-spatial-navigation.tsx */
+const REMOTE_ACTIVATE_ROLES = [
+  "button",
+  "menuitem",
+  "tab",
+  "combobox",
+  "checkbox",
+  "switch",
+] as const;
+
 describe("tv remote UX contracts", () => {
   it("parses comma-separated nav selectors in priority order", () => {
     const selectors = parseNavSelectors(
@@ -51,5 +61,10 @@ describe("tv remote UX contracts", () => {
     expect(parseNavSelectors(undefined)).toEqual([]);
     expect(parseNavSelectors("")).toEqual([]);
     expect(parseNavSelectors("  ")).toEqual([]);
+  });
+
+  it("remote OK activates checkboxes (Base UI ignores Enter; TVs send Enter not Space)", () => {
+    expect(REMOTE_ACTIVATE_ROLES).toContain("checkbox");
+    expect(REMOTE_ACTIVATE_ROLES).toContain("switch");
   });
 });

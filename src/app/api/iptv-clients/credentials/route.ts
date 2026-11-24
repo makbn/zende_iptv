@@ -6,7 +6,6 @@ import { z } from "zod";
 import { forbidCustomerSystemMutation, gateApiRequest } from "@/lib/auth/gate-api";
 import { hashPassword } from "@/lib/auth/password";
 import { prisma } from "@/lib/db/prisma";
-import { THREADFIN_PORTAL_USERNAME } from "@/lib/threadfin/config";
 
 export const runtime = "nodejs";
 
@@ -64,7 +63,6 @@ export async function GET(request: Request) {
           include: { owner: { select: { username: true } } },
         })
       )
-        .filter((r) => r.portalUsername !== THREADFIN_PORTAL_USERNAME)
         .map((r) => ({
           id: r.id,
           label: r.label,
@@ -80,7 +78,6 @@ export async function GET(request: Request) {
           orderBy: { createdAt: "desc" },
         })
       )
-        .filter((r) => r.portalUsername !== THREADFIN_PORTAL_USERNAME)
         .map((r) => ({
           id: r.id,
           label: r.label,

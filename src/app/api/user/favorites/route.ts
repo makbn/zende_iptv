@@ -8,8 +8,6 @@ import {
   isChannelParentalBlocked,
   resolveParentalAccess,
 } from "@/lib/parental/parental-control-store";
-import { invalidateThreadfinCatalogCache } from "@/lib/threadfin/catalog";
-import { scheduleThreadfinSync } from "@/lib/threadfin/sync";
 
 export const runtime = "nodejs";
 
@@ -125,9 +123,6 @@ export async function POST(request: Request) {
     },
   });
 
-  invalidateThreadfinCatalogCache();
-  scheduleThreadfinSync();
-
   return NextResponse.json({ ok: true });
 }
 
@@ -139,8 +134,6 @@ export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   if (searchParams.get("all") === "1") {
     await prisma.userFavorite.deleteMany({ where: { userId } });
-    invalidateThreadfinCatalogCache();
-    scheduleThreadfinSync();
     return NextResponse.json({ ok: true });
   }
 
@@ -148,8 +141,5 @@ export async function DELETE(request: Request) {
   if (!url) return NextResponse.json({ error: "url required" }, { status: 400 });
 
   await prisma.userFavorite.deleteMany({ where: { userId, url } });
-  invalidateThreadfinCatalogCache();
-  scheduleThreadfinSync();
-
   return NextResponse.json({ ok: true });
 }

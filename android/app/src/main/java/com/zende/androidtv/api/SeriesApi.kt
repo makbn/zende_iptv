@@ -11,4 +11,8 @@ class SeriesApi(factory: ZendeApiFactory) : BaseApi(factory) {
             title = series.displayTitle,
         )
     }
+
+    suspend fun byId(seriesId: String, episodeUrl: String?, title: String?) = execute {
+        service.seriesInfo(url = episodeUrl, seriesId = seriesId, title = title)
+    }
 }

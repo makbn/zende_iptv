@@ -4,8 +4,6 @@ import { BUILTIN_PLAYLIST_SOURCES } from "@/config/builtin-playlist-sources";
 import { loadEnabledProviderChannels } from "@/lib/iptv/provider-store";
 import type { M3uChannel } from "@/core/playlist/m3u-parse";
 import { prisma } from "@/lib/db/prisma";
-import { invalidateThreadfinCatalogCache } from "@/lib/threadfin/catalog";
-import { scheduleThreadfinSync } from "@/lib/threadfin/sync";
 import {
   filterParentalChannels,
   loadParentalPolicy,
@@ -34,10 +32,8 @@ type CacheSlot = { t: number; data: AggregatedXtreamCatalog };
 let cache: CacheSlot | null = null;
 
 /** Call after catalog or manual channel updates so IPTV clients see fresh lineups immediately. */
-export function invalidateXtreamCatalogCache(options?: { scheduleThreadfin?: boolean }): void {
+export function invalidateXtreamCatalogCache(): void {
   cache = null;
-  invalidateThreadfinCatalogCache();
-  if (options?.scheduleThreadfin !== false) scheduleThreadfinSync();
 }
 
 /** Live channels Xtream/TiviMate should see: cached built-in playlists + Settings → manual URLs. */

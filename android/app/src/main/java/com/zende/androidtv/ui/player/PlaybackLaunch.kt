@@ -63,6 +63,36 @@ data class PlaybackLaunch(
         next = next,
     )
 
+    /** Fold server session metadata (watchIds, titles, ids) into the local launch. */
+    fun withSession(meta: StreamSessionMeta?): PlaybackLaunch {
+        if (meta == null) return this
+        fun merge(local: PlaybackNeighborRef?, remote: PlaybackNeighborRef?): PlaybackNeighborRef? = when {
+            remote == null -> local
+            local == null -> remote
+            local.season == remote.season && local.episodeNum == remote.episodeNum ->
+                local.copy(watchId = remote.watchId ?: local.watchId)
+            else -> local
+        }
+        val previousRef = merge(previous, meta.previous)
+        val nextRef = merge(next, meta.next)
+        return copy(
+            displayTitle = meta.displayTitle?.takeIf { it.isNotBlank() } ?: displayTitle,
+            displaySubtitle = meta.displaySubtitle?.takeIf { it.isNotBlank() } ?: displaySubtitle,
+            imdbId = imdbId ?: meta.imdbId,
+            tmdbId = tmdbId ?: meta.tmdbId,
+            year = year ?: meta.year,
+            season = season ?: meta.season,
+            episodeNum = episodeNum ?: meta.episodeNum,
+            seriesId = seriesId ?: meta.seriesId,
+            seriesTitle = seriesTitle ?: meta.seriesTitle,
+            durationSeconds = durationSeconds ?: meta.durationSeconds,
+            previous = previousRef,
+            next = nextRef,
+            hasPrevious = hasPrevious || previousRef != null,
+            hasNext = hasNext || nextRef != null,
+        )
+    }
+
     companion object {
         fun cleanMediaDisplayTitle(raw: String?): String {
             if (raw.isNullOrBlank()) return ""

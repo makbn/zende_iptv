@@ -98,8 +98,9 @@ export function TvPlaybackPrefsCard() {
           <span className="mt-1 block text-[13px] leading-relaxed text-foreground-intense">
             Off by default. Only applies when a device cannot play progressive HEVC/MKV and the
             server already remuxes to H.264 HLS. Enabling runs a light Rec.709 color convert for
-            HDR titles — helpful on some TVs, but uses extra CPU and can buffer on modest home
-            servers. Leave off to stay as close to a pure relay as possible.
+            HDR titles so remuxed picture looks more vivid/correct on TVs (still SDR output — not
+            a TV HDR mode). Uses extra CPU and can buffer on modest home servers. Restart playback
+            after changing this. Leave off to stay as close to a pure relay as possible.
           </span>
         </span>
       </label>

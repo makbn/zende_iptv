@@ -4,13 +4,17 @@
     id="https://zende.app/tv"
     version="0.1.0"
     viewmodes="maximized">
-    <tizen:application id="ZendeTV001.ZendeTV" package="ZendeTV001" required_version="3.0" />
+    <tizen:application id="ZendeTV001.ZendeTV" package="ZendeTV001" required_version="5.0" />
     <content src="index.html" />
     <feature name="http://tizen.org/feature/screen.size.normal.1080.1920" />
     <icon src="icon.png" />
     <name>Zende</name>
     <access origin="*" subdomains="true" />
     <tizen:privilege name="http://tizen.org/privilege/internet" />
+    <tizen:privilege name="http://developer.samsung.com/privilege/avplay" />
+    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo" />
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice" />
+    <tizen:privilege name="http://tizen.org/privilege/display" />
     <tizen:profile name="tv-samsung" />
     <tizen:setting
         background-support="disable"

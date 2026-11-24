@@ -51,6 +51,12 @@ yarn-error.log*
 /data/recordings/
 /data/image-cache/
 
+# Xion-hosted local data (copied from Docker volume for native runs)
+/data-xion/
+
+# Vendored Xion runtime clone (build artifacts live inside)
+/xion/
+
 # local provider diagnostics — may contain upstream hosts or stream test metadata
 /docs/hls-timeslicing-*.md
 /docs/hls-timeslicing-*.json

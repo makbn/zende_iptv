@@ -31,7 +31,7 @@ val tvZendeUrl = endpoint(
     property = "zendeTvUrl",
     environment = "ZENDE_TV_URL",
     dotenvKey = "ZENDE_TV_URL",
-    fallback = "https://live.makbn.com",
+    fallback = "https://zende.example.com",
 )
 
 android {

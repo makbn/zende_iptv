@@ -74,5 +74,12 @@ export function getStreamHlsConfig(): Partial<HlsConfig> {
 
     capLevelToPlayerSize: true,
     ignoreDevicePixelRatio: false,
+
+    // Fetch the next fragment while the first one buffers: shortens start/seek stalls.
+    startFragPrefetch: true,
+
+    fragLoadingTimeOut: 45000,
+    manifestLoadingTimeOut: 45000,
+    levelLoadingTimeOut: 45000,
   };
 }

@@ -25,6 +25,7 @@ import com.zende.androidtv.model.MediaMetadata
 import com.zende.androidtv.model.SeriesEpisode
 import com.zende.androidtv.model.SeriesInfo
 import com.zende.androidtv.model.MovieInfo
+import com.zende.androidtv.model.StreamSessionMeta
 import com.zende.androidtv.model.StreamSessionRequest
 import com.zende.androidtv.model.User
 import com.zende.androidtv.ui.player.PlaybackEpisodeRef
@@ -245,8 +246,83 @@ class ZendeViewModel(context: Context) : ViewModel() {
     fun openMedia(channel: Channel) {
         when {
             channel.isSeriesContainer -> openSeries(channel)
+            channel.playbackJson != null && !channel.isLive -> resumeFromHistory(channel)
+            channel.url.contains("/series/") -> resumeFromHistory(channel)
             !channel.isLive -> openMovie(channel)
             else -> play(channel)
+        }
+    }
+
+    /**
+     * Continue-watching entries resume straight into the player with their stored playback meta,
+     * like the web TV home. Episodes reload the series so Prev/Next/Episodes work.
+     */
+    private fun resumeFromHistory(channel: Channel) {
+        val meta = channel.playbackJson?.let { raw ->
+            runCatching { factory.json.decodeFromString(StreamSessionMeta.serializer(), raw) }.getOrNull()
+        }
+        val isEpisode = meta?.contentKind == "episode" || channel.url.contains("/series/")
+        if (!isEpisode) {
+            if (meta == null) return openMovie(channel)
+            val title = PlaybackLaunch.cleanMediaDisplayTitle(meta.displayTitle ?: channel.displayTitle).ifBlank { channel.displayTitle }
+            play(
+                channel.copy(name = title, contentType = "movie"),
+                PlaybackLaunch(
+                    title = title,
+                    upstreamUrl = channel.url,
+                    contentKind = "movie",
+                    displayTitle = title,
+                    displaySubtitle = meta.displaySubtitle ?: meta.year,
+                    imdbId = meta.imdbId,
+                    tmdbId = meta.tmdbId,
+                    releaseName = channel.name,
+                    year = meta.year,
+                    durationSeconds = meta.durationSeconds,
+                ),
+            )
+            return
+        }
+        viewModelScope.launch {
+            val seriesId = meta?.seriesId?.takeIf { it.isNotBlank() }
+            val info = seriesId?.let { id ->
+                runCatching { series.byId(id, channel.url, meta.seriesTitle) }.getOrNull()
+            }
+            val episode = info?.episodes?.firstOrNull { it.playUrl == channel.url }
+                ?: info?.episodes?.firstOrNull { it.season == meta?.season && it.episodeNum == meta?.episodeNum }
+            val seriesChannel = channel.copy(
+                name = meta?.seriesTitle ?: channel.name,
+                contentType = "series",
+            )
+            if (info != null && episode != null) {
+                // Keep the exact history URL so the server finds the saved resume position.
+                val resumed = episode.copy(playUrl = channel.url)
+                val episodes = info.episodes.map { if (it === episode) resumed else it }
+                playEpisode(seriesChannel, resumed, info.copy(episodes = episodes))
+                return@launch
+            }
+            val seriesTitle = PlaybackLaunch.cleanMediaDisplayTitle(meta?.seriesTitle ?: channel.displayTitle).ifBlank { channel.displayTitle }
+            val code = listOfNotNull(meta?.season?.let { "S$it" }, meta?.episodeNum?.let { "E$it" }).joinToString("")
+            val episodeTitle = PlaybackLaunch.cleanMediaDisplayTitle(meta?.episodeTitle).ifBlank { code }
+            play(
+                channel.copy(name = seriesTitle, contentType = "episode"),
+                PlaybackLaunch(
+                    title = episodeTitle,
+                    upstreamUrl = channel.url,
+                    contentKind = "episode",
+                    displayTitle = seriesTitle,
+                    displaySubtitle = meta?.displaySubtitle ?: code.ifBlank { null },
+                    imdbId = meta?.imdbId,
+                    tmdbId = meta?.tmdbId,
+                    releaseName = channel.name,
+                    year = meta?.year,
+                    season = meta?.season,
+                    episodeNum = meta?.episodeNum,
+                    seriesId = seriesId,
+                    seriesTitle = seriesTitle,
+                    episodeIndex = meta?.episodeIndex ?: -1,
+                    durationSeconds = meta?.durationSeconds,
+                ),
+            )
         }
     }
 
@@ -337,8 +413,7 @@ class ZendeViewModel(context: Context) : ViewModel() {
         )
     }
 
-    fun playEpisode(seriesChannel: Channel, episode: SeriesEpisode) {
-        val info = mutableState.value.seriesInfo
+    fun playEpisode(seriesChannel: Channel, episode: SeriesEpisode, info: SeriesInfo? = mutableState.value.seriesInfo) {
         val episodes = info?.episodes.orEmpty()
         val index = episodes.indexOfFirst { it.playUrl == episode.playUrl }
         val metadata = info?.metadata

@@ -1217,7 +1217,41 @@ async function proxySessionGet(
       return new NextResponse(clientBody, { status: upstream.status, headers: h });
     }
     setCacheDiagnostics(h, "BYPASS", responseCacheId);
-    return new NextResponse(responseBody, { status: upstream.status, headers: h });
+
+    // Providers that ignore `Range` answer 200 with the whole file; players then restart
+    // at 0:00 after every seek/reconnect. Emulate the byte range ourselves (VOD files only).
+    let outStatus = upstream.status;
+    const reqRange = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+    const total = Number(upstream.headers.get("content-length"));
+    if (
+      upstream.status === 200 && reqRange && !isLiveTsResilience && !asDownload &&
+      isProgressiveMediaUrl(fetchUrl) && Number.isFinite(total) && total > 0 &&
+      Number(reqRange[1]) > 0 && Number(reqRange[1]) < total
+    ) {
+      const start = Number(reqRange[1]);
+      const end = Math.min(reqRange[2] ? Number(reqRange[2]) : total - 1, total - 1);
+      const reader = responseBody.getReader();
+      let seen = 0;
+      responseBody = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) return controller.close();
+            const from = Math.max(start - seen, 0), to = Math.min(end + 1 - seen, value.byteLength);
+            seen += value.byteLength;
+            if (to > from) controller.enqueue(value.subarray(from, to));
+            if (seen > end) { void reader.cancel().catch(() => {}); return controller.close(); }
+            if (to > from) return;
+          }
+        },
+        cancel: (reason) => reader.cancel(reason),
+      });
+      outStatus = 206;
+      h.set("content-range", `bytes ${start}-${end}/${total}`);
+      h.set("content-length", String(end - start + 1));
+      h.set("accept-ranges", "bytes");
+    }
+    return new NextResponse(responseBody, { status: outStatus, headers: h });
   }
 
   const buf = await upstream.arrayBuffer();

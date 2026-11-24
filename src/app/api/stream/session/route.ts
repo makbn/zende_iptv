@@ -232,35 +232,50 @@ export async function POST(request: Request) {
         meta = { ...meta, contentKind: inferred };
       }
     }
-    const resolvedDuration = await resolvePlaybackDurationSeconds(upstream.href, meta);
+    // Independent upstream lookups run concurrently: they used to be awaited one by one,
+    // which put several seconds of dead air before the first byte on cold titles.
+    const stepMs: Record<string, number> = {};
+    const timed = async <T,>(name: string, work: Promise<T>): Promise<T> => {
+      const t0 = Date.now();
+      try {
+        return await work;
+      } finally {
+        stepMs[name] = Date.now() - t0;
+      }
+    };
+    const title = (parsed.data.title ?? "").trim() || "Live";
+    const [resolvedDuration, enriched] = await Promise.all([
+      timed("duration", resolvePlaybackDurationSeconds(upstream.href, meta)),
+      timed("enrich", enrichPlaybackSearchMeta(upstream.href, meta, title)),
+    ]);
+    meta = enriched;
     if (resolvedDuration && !meta.durationSeconds) {
       meta = { ...meta, durationSeconds: resolvedDuration };
     }
-    meta = await enrichPlaybackSearchMeta(
-      upstream.href,
-      meta,
-      (parsed.data.title ?? "").trim() || "Live",
-    );
-    meta = await attachIntroToPlaybackMeta(meta);
     const displayTitle =
       meta.displayTitle?.trim() ||
       cleanMediaDisplayTitle(parsed.data.title) ||
       (parsed.data.title ?? "").trim() ||
       "Live";
-    meta = {
-      ...meta,
-      displayTitle,
-    };
-    if (meta.contentKind === "movie" || meta.contentKind === "episode" || !meta.contentKind) {
-      const audioTracks = await resolvePlaybackAudioTracks({
-        upstreamUrl: upstream.href,
-        group: parsed.data.group,
-        title: displayTitle,
-        existing: meta.audioTracks,
-      });
-      if (audioTracks && audioTracks.length > 1) {
-        meta = { ...meta, audioTracks };
-      }
+    const wantsAudioTracks =
+      meta.contentKind === "movie" || meta.contentKind === "episode" || !meta.contentKind;
+    const [withIntro, audioTracks] = await Promise.all([
+      timed("intro", attachIntroToPlaybackMeta(meta)),
+      wantsAudioTracks
+        ? timed(
+            "audio",
+            resolvePlaybackAudioTracks({
+              upstreamUrl: upstream.href,
+              group: parsed.data.group,
+              title: displayTitle,
+              existing: meta.audioTracks,
+            }),
+          )
+        : Promise.resolve(undefined),
+    ]);
+    meta = { ...withIntro, displayTitle };
+    if (audioTracks && audioTracks.length > 1) {
+      meta = { ...meta, audioTracks };
     }
     meta = await materializeNeighborWatchIds(meta, {
       ownerUserId: gate.authEnabled ? gate.user.id : undefined,
@@ -298,6 +313,7 @@ export async function POST(request: Request) {
       hasProxy: Boolean(proxyConfig),
       hasSeedCookies: Boolean(parsed.data.cookies && Object.keys(parsed.data.cookies).length > 0),
       unwrappedCorsProxyUrl: rawUrl !== resolvedUrl,
+      stepMs,
       elapsedMs: Date.now() - started,
     });
     const response = NextResponse.json({ id });

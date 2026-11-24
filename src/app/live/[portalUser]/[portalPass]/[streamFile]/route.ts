@@ -1,7 +1,5 @@
-import { handlePortalMediaPlayback } from "@/lib/iptv/portal-media-playback";
 import { getAggregatedXtreamCatalog } from "@/lib/iptv/aggregated-channels";
 import { verifyIptvPortalLogin } from "@/lib/iptv/iptv-credential-auth";
-import { findThreadfinRow } from "@/lib/threadfin/catalog";
 import { createServerLogger } from "@/core/logging/server";
 import { hashStreamUrl } from "@/lib/health/url-hash";
 import {
@@ -23,7 +21,7 @@ const log = createServerLogger("iptv.live");
 
 /**
  * Xtream-style live playback (`/live/<user>/<password>/<stream_id>.m3u8` or `.ts`).
- * Prefers Threadfin full-catalog stable ids; falls back to sequential get.php catalog.
+ * Sequential get.php catalog ids.
  */
 export async function GET(
   request: Request,
@@ -34,22 +32,8 @@ export async function GET(
   const { portalUser, portalPass, streamFile } = await context.params;
 
   const m = /^(\d+)\.[a-z0-9]+$/i.exec(streamFile.trim());
-  if (m) {
-    const streamNum = Number.parseInt(m[1]!, 10);
-    if (Number.isFinite(streamNum) && streamNum >= 1) {
-      const tf = await findThreadfinRow("live", streamNum);
-      if (tf) {
-        return handlePortalMediaPlayback(request, {
-          portalUser,
-          portalPass,
-          streamFile,
-          kind: "live",
-        });
-      }
-    }
-  }
 
-  // Legacy sequential catalog (get.php / TiviMate)
+  // Sequential catalog (get.php / TiviMate)
   let username: string;
   let password: string;
   try {

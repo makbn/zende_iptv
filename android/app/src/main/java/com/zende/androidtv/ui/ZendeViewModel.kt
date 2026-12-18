@@ -26,6 +26,7 @@ import com.zende.androidtv.model.SeriesEpisode
 import com.zende.androidtv.model.SeriesInfo
 import com.zende.androidtv.model.MovieInfo
 import com.zende.androidtv.model.StreamSessionMeta
+import com.zende.androidtv.ui.player.PlaybackReady
 import com.zende.androidtv.model.StreamSessionRequest
 import com.zende.androidtv.model.User
 import com.zende.androidtv.ui.player.PlaybackEpisodeRef
@@ -67,6 +68,10 @@ data class ZendeUiState(
     val filters: CatalogFilters = CatalogFilters(),
     val favorites: List<Channel> = emptyList(),
     val guide: List<GuideRow> = emptyList(),
+    val guideLoading: Boolean = false,
+    val multiOpen: Boolean = false,
+    val multiResults: List<Channel> = emptyList(),
+    val multiBoard: List<Channel>? = null,
     val recordings: List<Recording> = emptyList(),
     val searchResults: List<Channel> = emptyList(),
     val searchOpen: Boolean = false,
@@ -159,6 +164,9 @@ class ZendeViewModel(context: Context) : ViewModel() {
         mutableState.update {
             it.copy(
                 destination = destination,
+                multiOpen = false,
+                multiBoard = null,
+                settingsOpen = false,
                 seriesChannel = null,
                 seriesInfo = null,
                 seriesLoading = false,
@@ -213,21 +221,29 @@ class ZendeViewModel(context: Context) : ViewModel() {
             .onFailure { error -> mutableState.update { it.copy(refreshing = false, message = error.readable()) } }
     }
 
+    private var loadingMore = false
+    /** Next catalog page (appended) when the grid focus nears the end of what is loaded. */
+    fun loadMoreCatalog() {
+        val s = mutableState.value
+        if (loadingMore || s.catalog.channels.size >= s.catalog.total) return
+        loadingMore = true
+        viewModelScope.launch {
+            runCatching { channels.catalog(s.filters, offset = s.catalog.channels.size) }
+                .onSuccess { more -> mutableState.update { st -> st.copy(catalog = st.catalog.copy(channels = st.catalog.channels + more.channels)) } }
+            loadingMore = false
+        }
+    }
+
     fun loadFavorites() = viewModelScope.launch {
         runCatching { user.favorites() }.onSuccess { value -> mutableState.update { it.copy(favorites = value) } }
     }
 
     fun loadGuide(query: String = "") = viewModelScope.launch {
-        val preferred = mutableState.value.favorites
-            .filter(Channel::isLive)
-            .mapNotNull { channel ->
-                val providerId = channel.providerId?.trim().orEmpty()
-                val tvgId = channel.tvgId?.trim().orEmpty()
-                if (providerId.isNotEmpty() && tvgId.isNotEmpty()) PreferredGuideChannel(providerId, tvgId) else null
-            }
-        runCatching { channels.guide(query, preferred) }
-            .onSuccess { value -> mutableState.update { it.copy(guide = value.results) } }
-            .onFailure { error -> mutableState.update { it.copy(message = error.readable()) } }
+        // Same request as the Samsung app: no preferred list, 48 channels (60 when searching).
+        mutableState.update { it.copy(guideLoading = true) }
+        runCatching { channels.guide(query.trim(), emptyList(), if (query.isBlank()) 48 else 60) }
+            .onSuccess { value -> mutableState.update { it.copy(guide = value.results, guideLoading = false) } }
+            .onFailure { error -> mutableState.update { it.copy(message = error.readable(), guideLoading = false) } }
     }
 
     fun loadRecordings() = viewModelScope.launch {
@@ -262,6 +278,7 @@ class ZendeViewModel(context: Context) : ViewModel() {
             runCatching { factory.json.decodeFromString(StreamSessionMeta.serializer(), raw) }.getOrNull()
         }
         val isEpisode = meta?.contentKind == "episode" || channel.url.contains("/series/")
+        if (meta != null) beginPending(PlaybackLaunch.cleanMediaDisplayTitle(meta.displayTitle ?: channel.displayTitle).ifBlank { channel.displayTitle }, if (isEpisode) "episode" else "movie")
         if (!isEpisode) {
             if (meta == null) return openMovie(channel)
             val title = PlaybackLaunch.cleanMediaDisplayTitle(meta.displayTitle ?: channel.displayTitle).ifBlank { channel.displayTitle }
@@ -326,11 +343,50 @@ class ZendeViewModel(context: Context) : ViewModel() {
         }
     }
 
+    // ---- page prefetch: details for the titles around the focus are loaded ahead, so opening a page is instant ----
+    private val movieCache = HashMap<String, MovieInfo>()
+    private val seriesCache = HashMap<String, SeriesInfo>()
+    private val inFlight = HashSet<String>()
+    private val appContext = context.applicationContext
+
+    fun prefetch(channel: Channel) {
+        if (channel.isLive || channel.playbackJson != null && false) return
+        val key = channel.url
+        if (key in inFlight || key in movieCache || key in seriesCache) return
+        inFlight += key
+        viewModelScope.launch {
+            if (channel.isSeriesContainer) {
+                runCatching { series.details(channel) }.onSuccess { info -> seriesCache[key] = info; warmImages(info.metadata?.backdropUrl, info.metadata?.posterUrl, info.episodes.firstOrNull()?.artworkUrl) }
+            } else {
+                runCatching { movies.details(channel) }.onSuccess { info -> movieCache[key] = info; warmImages(info.metadata?.backdropUrl, info.metadata?.posterUrl, *(info.metadata?.cast.orEmpty().take(8).map { it.profileUrl }.toTypedArray())) }
+            }
+            inFlight -= key
+        }
+    }
+
+    private fun warmImages(vararg urls: String?) {
+        val loader = coil3.SingletonImageLoader.get(appContext)
+        urls.filterNotNull().filter { it.isNotBlank() }.forEach { u -> loader.enqueue(coil3.request.ImageRequest.Builder(appContext).data(u).size(1280, 720).build()) }
+    }
+
+    /** Home / Library / Favorites cards: open the title's page (episodes resume only from Continue Watching). */
+    fun openPage(channel: Channel) {
+        when {
+            channel.isSeriesContainer -> openSeries(channel)
+            channel.isLive -> play(channel)
+            else -> openMovie(channel)
+        }
+    }
+
     fun openMovie(channel: Channel) {
+        movieCache[channel.url]?.let { cached ->
+            mutableState.update { it.copy(movieChannel = channel, movieInfo = cached, movieLoading = false, movieError = null) }
+            return
+        }
         mutableState.update { it.copy(movieChannel = channel, movieInfo = null, movieLoading = true, movieError = null) }
         viewModelScope.launch {
             runCatching { movies.details(channel) }
-                .onSuccess { info -> mutableState.update { it.copy(movieInfo = info, movieLoading = false) } }
+                .onSuccess { info -> movieCache[channel.url] = info; mutableState.update { it.copy(movieInfo = info, movieLoading = false) } }
                 .onFailure { error -> mutableState.update { it.copy(movieLoading = false, movieError = error.readable()) } }
         }
     }
@@ -349,6 +405,10 @@ class ZendeViewModel(context: Context) : ViewModel() {
     fun closeShare() = mutableState.update { it.copy(shareChannel = null) }
 
     fun openSeries(channel: Channel) {
+        seriesCache[channel.url]?.let { cached ->
+            mutableState.update { it.copy(seriesChannel = channel, seriesInfo = cached, seriesLoading = false, seriesError = null, selectedSeason = cached.episodes.firstOrNull()?.season) }
+            return
+        }
         mutableState.update {
             it.copy(
                 seriesChannel = channel,
@@ -361,6 +421,7 @@ class ZendeViewModel(context: Context) : ViewModel() {
         viewModelScope.launch {
             runCatching { series.details(channel) }
                 .onSuccess { info ->
+                    seriesCache[channel.url] = info
                     val firstSeason = info.episodes.firstOrNull()?.season
                     mutableState.update {
                         it.copy(seriesInfo = info, seriesLoading = false, selectedSeason = firstSeason)
@@ -384,7 +445,7 @@ class ZendeViewModel(context: Context) : ViewModel() {
 
     fun selectSeason(season: String) = mutableState.update { it.copy(selectedSeason = season) }
 
-    fun playMovie() {
+    fun playMovie(startOver: Boolean = false) {
         val current = mutableState.value
         val original = current.movieChannel ?: return
         val info = current.movieInfo
@@ -409,6 +470,7 @@ class ZendeViewModel(context: Context) : ViewModel() {
                 releaseName = original.name,
                 year = metadata?.year,
                 durationSeconds = info?.durationSeconds,
+                noResume = startOver,
             ),
         )
     }
@@ -479,6 +541,18 @@ class ZendeViewModel(context: Context) : ViewModel() {
 
     private var playbackJob: Job? = null
 
+    private var pendingOpen = false
+
+    /** Opens the player screen right away (it shows a loader); the stream is handed over through PlaybackHandoff.ready. */
+    private fun beginPending(title: String, kind: String) {
+        if (pendingOpen) return
+        pendingOpen = true
+        PlaybackHandoff.ready.value = null
+        PlaybackHandoff.launch = null
+        PlaybackHandoff.onCancel = { pendingOpen = false }
+        viewModelScope.launch { mutablePlayback.emit(PlaybackRequest(title, "", kind, factory.session.accessToken, factory.session.cookies, null)) }
+    }
+
     fun play(channel: Channel, launch: PlaybackLaunch? = null) {
         if (playbackJob?.isActive == true) return
         val prepared = launch ?: PlaybackLaunch(
@@ -490,8 +564,10 @@ class ZendeViewModel(context: Context) : ViewModel() {
             releaseName = channel.name,
             durationSeconds = channel.duration?.toInt()?.takeIf { it > 0 },
         )
+        val instant = prepared.isVod
+        if (instant) beginPending(prepared.chromeTitle, prepared.contentKind)
         playbackJob = viewModelScope.launch {
-            mutableState.update { it.copy(message = "Preparing ${prepared.chromeTitle}…") }
+            if (!instant) mutableState.update { it.copy(message = "Preparing ${prepared.chromeTitle}…") }
             runCatching {
                 channels.createStream(
                     StreamSessionRequest(
@@ -503,19 +579,20 @@ class ZendeViewModel(context: Context) : ViewModel() {
                     ),
                 )
             }.onSuccess { session ->
-                mutableState.update { it.copy(message = null) }
-                PlaybackHandoff.launch = prepared
-                mutablePlayback.emit(
-                    PlaybackRequest(
-                        prepared.chromeTitle,
-                        factory.session.serverUrl + "api/stream/proxy/${session.id}",
-                        prepared.contentKind,
-                        factory.session.accessToken,
-                        factory.session.cookies,
-                        prepared,
-                    ),
-                )
-            }.onFailure { error -> mutableState.update { it.copy(message = error.readable()) } }
+                val url = factory.session.serverUrl + "api/stream/proxy/${session.id}"
+                if (instant) {
+                    PlaybackHandoff.launch = prepared
+                    pendingOpen = false
+                    PlaybackHandoff.ready.value = PlaybackReady(url, prepared.contentKind, factory.session.accessToken, factory.session.cookies, prepared)
+                } else {
+                    mutableState.update { it.copy(message = null) }
+                    PlaybackHandoff.launch = prepared
+                    mutablePlayback.emit(PlaybackRequest(prepared.chromeTitle, url, prepared.contentKind, factory.session.accessToken, factory.session.cookies, prepared))
+                }
+            }.onFailure { error ->
+                if (instant) { pendingOpen = false; PlaybackHandoff.ready.value = PlaybackReady("", prepared.contentKind, null, null, null, error.readable()) }
+                else mutableState.update { it.copy(message = error.readable()) }
+            }
         }
     }
 
@@ -544,6 +621,53 @@ class ZendeViewModel(context: Context) : ViewModel() {
         mutableState.value = ZendeUiState(serverUrl = settings.serverUrl())
         bootstrap()
     }
+    private val heroCache = HashMap<String, MediaMetadata?>()
+    suspend fun heroMeta(channel: Channel): MediaMetadata? {
+        val key = channel.url
+        if (heroCache.containsKey(key)) return heroCache[key]
+        return runCatching { channels.heroMetadata(channel) }.getOrNull().also { heroCache[key] = it }
+    }
+
+    fun changePassword(current: String, new: String, done: (Boolean) -> Unit) = viewModelScope.launch {
+        runCatching { user.changePassword(current, new) }.onSuccess { done(true); logout() }.onFailure { done(false) }
+    }
+    fun clearFavorites(done: (Boolean) -> Unit) = viewModelScope.launch {
+        runCatching { user.clearFavorites() }.onSuccess { mutableState.update { it.copy(favorites = emptyList()) }; done(true) }.onFailure { done(false) }
+    }
+    fun clearHistory(done: (Boolean) -> Unit) = viewModelScope.launch {
+        runCatching { user.clearHistory() }.onSuccess { mutableState.update { it.copy(history = emptyList()) }; done(true) }.onFailure { done(false) }
+    }
+    fun loadParental(done: (com.zende.androidtv.model.ParentalState?) -> Unit) = viewModelScope.launch { done(runCatching { user.parental() }.getOrNull()) }
+    fun saveParental(enabled: Boolean, patterns: List<String>, pin: String?, done: (Boolean) -> Unit) = viewModelScope.launch {
+        done(runCatching { user.saveParental(enabled, patterns, pin) }.isSuccess)
+    }
+
+    // ---- multi-view ("watch together"): pick up to 6 live channels, then a board of tiles ----
+    private val playbackApi by lazy { com.zende.androidtv.api.PlaybackApi(factory) }
+    private var multiJob: Job? = null
+    fun openMulti() { mutableState.update { it.copy(multiOpen = true, multiResults = emptyList()) }; loadMulti("") }
+    fun closeMulti() { multiJob?.cancel(); mutableState.update { it.copy(multiOpen = false, multiBoard = null) } }
+    fun startBoard(list: List<Channel>) = mutableState.update { it.copy(multiBoard = list) }
+    fun closeBoard() = mutableState.update { it.copy(multiBoard = null, multiOpen = false) }
+    fun loadMulti(query: String) {
+        multiJob?.cancel()
+        multiJob = viewModelScope.launch {
+            val list = if (query.isBlank()) runCatching { user.favorites() }.getOrDefault(emptyList()).filter { it.isLive }
+            else runCatching { channels.catalog(CatalogFilters(type = "live", query = query)).channels }.getOrDefault(emptyList())
+            mutableState.update { it.copy(multiResults = list) }
+        }
+    }
+    suspend fun liveStreamUrl(channel: Channel): String? = runCatching {
+        val session = channels.createStream(StreamSessionRequest(channel.url, channel.name, channel.artUrl, channel.groupTitle, StreamSessionMeta(contentKind = "live")))
+        playbackApi.absolute(playbackApi.session(session.id).playbackUrl)
+    }.getOrNull()
+    fun mediaHeaders(): Map<String, String> = buildMap {
+        factory.session.accessToken?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer $it") }
+        factory.session.cookies?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+    }
+
+    fun notify(message: String) = mutableState.update { it.copy(message = message) }
+
     fun dismissMessage() = mutableState.update { it.copy(message = null) }
 
     fun logout() = viewModelScope.launch {

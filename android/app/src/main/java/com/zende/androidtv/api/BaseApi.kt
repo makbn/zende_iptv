@@ -177,6 +177,11 @@ interface ZendeService {
     @POST("api/auth/login/pair") suspend fun createPair(): PairSession
     @GET("api/auth/login/pair/{sessionId}") suspend fun pairStatus(@Path("sessionId") sessionId: String): PairStatus
     @POST("api/auth/logout") suspend fun logout(): ApiOk
+    @retrofit2.http.PATCH("api/auth/password") suspend fun changePassword(@Body request: com.zende.androidtv.model.ChangePasswordRequest): ApiOk
+    @DELETE("api/user/favorites") suspend fun clearFavorites(@Query("all") all: Int = 1): ApiOk
+    @DELETE("api/user/history") suspend fun clearHistory(@Query("all") all: Int = 1): ApiOk
+    @GET("api/settings/parental") suspend fun parental(): com.zende.androidtv.model.ParentalState
+    @retrofit2.http.PATCH("api/settings/parental") suspend fun saveParental(@Body request: com.zende.androidtv.model.ParentalPatch): JsonObject
 
     @GET("api/library/home-shelves") suspend fun homeShelves(): HomeShelves
     @GET("api/library/hero-metadata") suspend fun heroMetadata(
@@ -192,7 +197,9 @@ interface ZendeService {
         @Query("language") language: String? = null,
         @Query("country") country: String? = null,
         @Query("year") year: String? = null,
-        @Query("limit") limit: Int = 120,
+        @Query("group") group: String? = null,
+        @Query("minImdbRating") minImdbRating: String? = null,
+        @Query("limit") limit: Int = 80,
         @Query("offset") offset: Int = 0,
     ): CatalogResponse
     @GET("api/channels/search") suspend fun search(@Query("q") query: String, @Query("limit") limit: Int = 60): List<Channel>

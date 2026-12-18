@@ -27,6 +27,11 @@ class UserApi(private val apiFactory: ZendeApiFactory) : BaseApi(apiFactory) {
     suspend fun startRecording(channel: Channel, minutes: Int) = execute {
         service.startRecording(StartRecordingRequest(channel.url, channel.displayTitle, channel.artUrl, channel.groupTitle, minutes))
     }
+    suspend fun changePassword(current: String, new: String) = execute { service.changePassword(com.zende.androidtv.model.ChangePasswordRequest(current, new)) }
+    suspend fun clearFavorites() = execute { service.clearFavorites() }
+    suspend fun clearHistory() = execute { service.clearHistory() }
+    suspend fun parental() = execute { service.parental() }
+    suspend fun saveParental(enabled: Boolean, patterns: List<String>, pin: String?) = execute { service.saveParental(com.zende.androidtv.model.ParentalPatch(enabled, patterns, pin)) }
     suspend fun logout() {
         runCatching { service.logout() }
         apiFactory.session.clear()

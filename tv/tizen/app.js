@@ -866,12 +866,21 @@
     }, home);
   }
   function play_(ch) { play(ch); }
+  var warm = {}, zap = { list: null, cur: null, last: null }; // warm: next-episode sessions created ahead of time; zap: live channel list for CH+/- and number jump
+  function sessBody(ch) { // the POST body the API expects for a session (it rejects null: logo/group only when present)
+    var m = ch.meta || null; if (!m && ch.playbackJson) { try { m = JSON.parse(ch.playbackJson); } catch (e) {} }
+    var b = { url: ch.url, title: ch.name || "Video" }; if (ch.tvgLogo) b.logo = ch.tvgLogo; if (ch.groupTitle) b.group = ch.groupTitle; if (m) b.meta = m; return b;
+  }
+  function loadZap() { return zap.list ? Promise.resolve(zap.list) : req("GET", "api/user/favorites?enrich=1").then(function (f) { zap.list = (f || []).map(function (x) { return x.channel || x; }).filter(function (c) { return !isVod(c); }); return zap.list; }, function () { return []; }); }
+  function ping(url, abortAtHeaders) { // fire a GET so the server starts work (transcode) before the player asks for it
+    try { var x = new XMLHttpRequest(); x.open("GET", abs(url), true); var t = store.get("zende.tv.access"); if (t) x.setRequestHeader("Authorization", "Bearer " + t); x.onreadystatechange = function () { if (abortAtHeaders && x.readyState === 2) x.abort(); }; x.send(); } catch (e) {}
+  }
 
   /* ---- AVPlay ---- */
   var P = null; // active playback
   function fmt(s) { s = Math.max(0, Math.floor(s / 1000)); var m = Math.floor(s / 60); return (m >= 60 ? Math.floor(m / 60) + ":" + ("0" + (m % 60)).slice(-2) : m) + ":" + ("0" + (s % 60)).slice(-2); }
 
-  function fetchSession(id, compat) { clientTag = compat ? "avplay-compat" : "avplay"; var pr = req("GET", "api/stream/session/" + id); clientTag = "avplay"; return pr; } // the tag is read synchronously when the request is built
+  function fetchSession(id, compat) { clientTag = compat === "remux" ? "avplay-remux" : compat ? "avplay-compat" : "avplay"; var pr = req("GET", "api/stream/session/" + id); clientTag = "avplay"; return pr; } // the tag is read synchronously when the request is built
   function play(ch) {
     var m0 = ch.meta || null; if (!m0 && ch.playbackJson) { try { m0 = JSON.parse(ch.playbackJson); } catch (e) {} }
     if (m0 && m0.contentKind === "episode" && m0.seriesId && !ch._q && !queue.some(function (x) { return x.url === ch.url; })) { // episode opened outside the series screen: load its season list first
@@ -886,33 +895,45 @@
     var s = clear(); document.documentElement.classList.add("playing"); document.body.classList.add("playing"); $av.style.display = "block";
     var spin = el("div", "spin"), osd = el("div"), ttl = el("div", "ott", cleanName((ch.homeMetadata && ch.homeMetadata.title) || ch.name || "")), bar = el("div", "bar"), fill = el("i"), time = el("div", "mut");
     osd.id = "osd"; bar.appendChild(fill);
-    var top = el("div", "otop"), track = el("div", "track"), bubble = el("div", "bubble"), times = el("div", "times"), tEl = el("span"), tRem = el("span");
-    top.appendChild(ttl); track.appendChild(bar); track.appendChild(bubble); times.appendChild(tEl); times.appendChild(tRem);
-    var ctl = el("div", "ctlrow"), hint = el("div", "hint", "\u25C0 \u25B6  Skip 10s      \u25BC  Controls      OK  Play / Pause");
+    var pv = el("div", "pv"), pvImg = el("img"), top = el("div", "otop"), track = el("div", "track"), bubble = el("div", "bubble"), times = el("div", "times"), tEl = el("span"), tRem = el("span");
+    top.appendChild(ttl); track.appendChild(bar); track.appendChild(bubble); track.appendChild(pv); times.appendChild(tEl); times.appendChild(tRem);
+    var ctl = el("div", "ctlrow"), HINT0 = "\u25C0 \u25B6  Skip 10s      \u25BC  Controls      OK  Play / Pause", hint = el("div", "hint", HINT0);
     if (live) { osd.classList.add("live"); top.appendChild(el("span", "livebadge", "LIVE")); hint.textContent = "\u25BC  Controls      OK  Play / Pause"; }
-    [top, track, times, ctl, hint].forEach(function (n) { osd.appendChild(n); }); var pauseBadge = el("div", "pausebadge", "\u275A\u275A"), subEl = el("div", "subs"), skipBtn = el("div", "skippill", "Skip intro  \u2022  OK"); s.appendChild(spin); s.appendChild(pauseBadge); s.appendChild(osd); s.appendChild(subEl); s.appendChild(skipBtn);
+    [top, track, times, ctl, hint].forEach(function (n) { osd.appendChild(n); }); var pauseBadge = el("div", "pausebadge", "\u275A\u275A"), subEl = el("div", "subs"), skipBtn = el("div", "skippill", "Skip intro  \u2022  OK"); var epTag = el("div", "eptag"); s.appendChild(epTag); new MutationObserver(function () { epTag.classList.toggle("show", osd.classList.contains("show")); }).observe(osd, { attributes: true, attributeFilter: ["class"] }); // season/episode follows the controls
+    s.appendChild(spin); s.appendChild(pauseBadge); s.appendChild(osd); s.appendChild(subEl); s.appendChild(skipBtn);
+    var diagEl = el("div", "diag"), nextEl = el("div", "skippill nextpill"), numEl = el("div", "zapnum"); s.appendChild(diagEl); s.appendChild(nextEl); s.appendChild(numEl);
     P = { id: null, pending: null, dur: 0, paused: false, osdT: null, saveT: null, tickT: null, closed: false, spin: spin };
     var meta = ch.meta || null;
     if (!meta && ch.playbackJson) { try { meta = JSON.parse(ch.playbackJson); } catch (e) {} }
-    var body = { url: ch.url, title: ch.name || "Video" }; // the API rejects null: send logo/group only when present
-    if (ch.tvgLogo) body.logo = ch.tvgLogo; if (ch.groupTitle) body.group = ch.groupTitle;
-    if (meta) body.meta = meta;
-    (ch.directUrl ? Promise.resolve({ playbackUrl: ch.directUrl }) : req("POST", "api/stream/session", body).then(function (r) { P.id = r.id; return fetchSession(r.id, false); })).then(function (d) {
+    if (live) { if (zap.cur && zap.cur.url !== ch.url) zap.last = zap.cur; zap.cur = ch; }
+    var wm = warm[ch.url]; delete warm[ch.url];
+    (ch.directUrl ? Promise.resolve({ playbackUrl: ch.directUrl }) : (wm ? wm.catch(function () { return req("POST", "api/stream/session", sessBody(ch)); }) : req("POST", "api/stream/session", sessBody(ch))).then(function (r) { P.id = r.id; return fetchSession(r.id, false); })).then(function (d) {
       if (P.closed) return;
       var url = abs(d.playbackUrl), resumeMs = Math.max(0, (d.resumePositionSeconds || 0) * 1000);
-      P.url = url; P.retries = 0; P.target = !ch.noResume && resumeMs > 10000 ? resumeMs : 0; P.seekTries = 0;
+      P.url = url; P.directUrl = url; P.retries = 0; P.target = !ch.noResume && resumeMs > 10000 ? resumeMs : 0; P.seekTries = 0;
       P.meta = d.playback || {}; P.intro = P.meta.intro || []; P.audioLabels = P.meta.audioTracks || []; P.audioSel = 0; P.subSel = "off";
-      openAt(url, P.target);
-      P.tickT = setInterval(function () { updateBar(); refreshChips(); }, 500);
+      P.t0 = Date.now(); var pc = !live && P.id && loadPref().compat;
+      if (pc) { P.cur = P.target; switchCompat(null, pc); } else openAt(url, P.target); // remembered mode: go straight to it, no direct-play start first
+      P.tickT = setInterval(function () { if (!P.fillOk && store.get("zende.tv.fill") === "1") applyFill(); var em = P.meta || {}, sn = em.season || (meta && meta.season), en = em.episodeNum || (meta && meta.episodeNum); epTag.textContent = sn && en ? "S" + ("0" + sn).slice(-2) + " \u00b7 E" + ("0" + en).slice(-2) : ""; updateBar(); refreshChips(); paintDiag(); upNext(); }, 500);
       P.saveT = setInterval(savePos, 15000);
     }, function () { toast("Could not start playback."); stop(true); });
 
+    function applyFill() { // zoom to fill: crops the sides instead of showing black bars; remembered across titles
+      try {
+        if (!store.get("zende.tv.fill") || store.get("zende.tv.fill") === "0") { avp.setDisplayRect(0, 0, 1920, 1080); avp.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX"); P.fillOk = true; return; }
+        var w = 0, h = 0; try { (avp.getCurrentStreamInfo() || []).forEach(function (s) { if (s.type === "VIDEO") { var v = JSON.parse(s.extra_info); w = +v.Width; h = +v.Height; } }); } catch (e) {}
+        if (!(w > 0 && h > 0)) return; // stream info not ready yet: the tick retries
+        var a = w / h, dw = 1920, dh = 1080, x = 0, y = 0;
+        if (a > 1920 / 1080) { dw = Math.round(1080 * a); x = -Math.round((dw - 1920) / 2); } else if (a < 1920 / 1080) { dh = Math.round(1920 / a); y = -Math.round((dh - 1080) / 2); }
+        avp.setDisplayMethod("PLAYER_DISPLAY_MODE_FULL_SCREEN"); avp.setDisplayRect(x, y, dw, dh); P.fillOk = true; // oversized rect: the panel clips what falls outside
+      } catch (e) { dbg("fill failed", String(e)); }
+    }
     // (Re)open the stream and start at startMs. Used for first start and for reconnects after a network error.
     function openAt(url, startMs) {
       dbg("open", url.replace(/^https?:\/\/[^\/]+/, ""), "startMs=" + startMs, "ext=" + (P.extSub ? 1 : 0));
       try {
         avp.open(url);
-        avp.setDisplayRect(0, 0, 1920, 1080); avp.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX");
+        avp.setDisplayRect(0, 0, 1920, 1080); avp.setDisplayMethod("PLAYER_DISPLAY_MODE_LETTER_BOX"); P.fillOk = false; applyFill();
         var t = store.get("zende.tv.access");
         // AVPlay rejects CUSTOM_MESSAGE_HEADER on this TV ("type mismatch"); the stream routes also accept the zende-stream-access cookie, which AVPlay does send
         if (t) try { avp.setStreamingProperty("COOKIE", "zende-stream-access=" + t); } catch (e) { dbg("cookie prop failed", String(e)); }
@@ -926,9 +947,9 @@
             if (!P || P.subSel === "ext") return; if (text && P.subSel === "off" && !P.subUserOff) { syncTracks(); if (P.subSel === "off") P.subSel = "on"; } clearTimeout(P.subT); subEl.textContent = String(text || "").replace(/<[^>]+>/g, ""); subEl.style.display = text ? "block" : "none";
             P.subT = setTimeout(function () { subEl.style.display = "none"; }, Math.max(1500, dur || 3000));
           },
-          onbufferingstart: function () { dbg("buffering START at=" + (P && P.cur)); if (P) P.spin.style.display = "block"; },
+          onbufferingstart: function () { dbg("buffering START at=" + (P && P.cur)); if (P) { P.spin.style.display = "block"; if (P.dur) { P.stalls = (P.stalls || 0) + 1; P.stallAt = Date.now(); } } },
           onbufferingprogress: function (pc) { if (pc % 25 === 0) dbg("buffering " + pc + "%"); },
-          onbufferingcomplete: function () { dbg("buffering DONE at=" + (P && P.cur)); if (P) P.spin.style.display = "none"; },
+          onbufferingcomplete: function () { dbg("buffering DONE at=" + (P && P.cur)); if (P) { P.spin.style.display = "none"; if (P.stallAt) { P.stallMs = (P.stallMs || 0) + Date.now() - P.stallAt; P.stallAt = 0; } } },
           oncurrentplaytime: function (ms) { if (P && P.subSel === "ext" && P.cues) showCue(ms);
             if (!P) return; P.cur = ms; if (!P.lastLog || ms - P.lastLog >= 15000 || ms < P.lastLog) { P.lastLog = ms; dbg("pos=" + Math.round(ms / 1000) + "s"); }
             var seg = null; (P.intro || []).forEach(function (g) { if (ms >= g.startMs && ms < g.endMs - 1500) seg = g; });
@@ -940,10 +961,10 @@
             } else if (P.target > 0 && ms >= P.target - 5000) { P.target = 0; }
           },
           onstreamcompleted: function () { dbg("stream completed"); if (qi >= 0 && qi < queue.length - 1) goEpisode(1); else stop(true); },
-          onerror: function (e) { dbg("ERROR", String(e), "at=" + (P && P.cur)); if (P && !P.compat && !live && /CODEC|NOT_SUPPORTED|FORMAT/i.test(String(e))) return switchCompat(); recover(); },
+          onerror: function (e) { dbg("ERROR", String(e), "at=" + (P && P.cur)); if (P && !P.compat && !live && /CODEC|NOT_SUPPORTED|FORMAT/i.test(String(e))) return switchCompat("Format not supported: converting\u2026"); recover(); },
         });
         avp.prepareAsync(function () {
-          P.dur = avp.getDuration(); P.prepared = true; var si = ""; try { si = JSON.stringify(avp.getCurrentStreamInfo()).slice(0, 400); } catch (e) {}
+          P.dur = avp.getDuration(); P.prepared = true; if (!P.startupMs) P.startupMs = Date.now() - (P.t0 || Date.now()); var si = ""; try { si = JSON.stringify(avp.getCurrentStreamInfo()).slice(0, 400); } catch (e) {}
           dbg("prepared dur=" + P.dur, "tracks=" + (function () { try { return avp.getTotalTrackInfo().length; } catch (e) { return "?"; } })(), "stream=" + si);
           var near = P.dur && startMs >= P.dur - 30000;
           if (startMs > 0 && !near) avp.seekTo(startMs, function () { avp.play(); }, function () { avp.play(); });
@@ -953,19 +974,23 @@
         }, function (e) { dbg("prepare FAILED", String(e)); recover(); });
       } catch (e) { dbg("open threw", e && e.message); recover(); }
     }
-    function switchCompat(why) { // direct play has no picture/sound on this TV: let the server convert (H.264 + AAC stereo) and carry on from the same spot
-      if (!P || P.compat || live || !P.id) return toast(P && P.compat ? "Already in compatibility mode" : "Not available here");
-      P.compat = true; toast(why || "Compatibility mode: converting this title for your TV\u2026"); spin.style.display = "block";
+    function switchCompat(why, force) { // direct play has no picture/sound on this TV: let the server convert and carry on from the same spot. Manual presses cycle off -> remux (video copy) -> on (full H.264) -> off
+      if (!P || P.closed || live || !P.id) return toast("Not available here");
+      var next = force || (why ? "on" : !P.compat ? "remux" : P.compat === "remux" ? "on" : false), back = Math.max(P.cur || 0, P.pending || 0);
+      if (!why && !force) savePref({ compat: next }); // only a manual choice is remembered; automatic fallbacks (no picture / bad audio) are not
+      P.compat = next; spin.style.display = "block";
+      toast(why || (next === "remux" ? "Remux: keeping the video, converting audio\u2026" : next ? "Compatibility mode: converting this title for your TV\u2026" : "Direct play"));
+      try { avp.stop(); avp.close(); } catch (e) {} P.retries = 0; P.target = back > 10000 ? back : 0; P.seekTries = 0; P.prepared = false;
+      if (!next) { P.url = P.directUrl; return openAt(P.url, back); }
       // the server only converts an .mkv for a Tizen TV once an audio track has been chosen, so pick the current one first
-      req("PATCH", "api/stream/session/" + P.id, { selectedAudioIndex: Math.max(0, P.audioSel || 0) }).then(function () { return fetchSession(P.id, true); }).then(function (d) {
-        if (!P || P.closed) return; P.url = abs(d.playbackUrl); dbg("compat url", P.url, "transcoded=" + d.transcoded); var at = Math.max(P.cur || 0, P.pending || 0);
-        try { avp.stop(); avp.close(); } catch (e) {} P.retries = 0; P.target = at > 10000 ? at : 0; P.seekTries = 0; P.prepared = false; openAt(P.url, at);
+      req("PATCH", "api/stream/session/" + P.id, { selectedAudioIndex: Math.max(0, P.audioSel || 0) }).then(function () { return fetchSession(P.id, next); }).then(function (d) {
+        if (!P || P.closed) return; P.url = abs(d.playbackUrl); dbg("compat url", P.url, "transcoded=" + d.transcoded); openAt(P.url, back);
       }, function () { if (P) P.compat = false; spin.style.display = "none"; toast("Could not switch to compatibility mode"); });
     }
     function checkVideo() { // no video stream, or an audio format Samsung TVs cannot play (DTS / TrueHD play silently): switch to the converted stream
       if (!P || P.closed || P.compat || live) return; var si = []; try { si = avp.getCurrentStreamInfo() || []; } catch (e) {}
-      if (!si.some(function (t) { return t.type === "VIDEO"; })) return switchCompat();
-      var all = tracksOf("AUDIO").concat(si.filter(function (t) { return t.type === "AUDIO"; })); if (JSON.stringify(all).match(/dts|truehd|mlp/i)) switchCompat("This audio format is not supported on the TV: converting\u2026");
+      if (!si.some(function (t) { return t.type === "VIDEO"; })) return switchCompat("No picture: converting\u2026");
+      var all = tracksOf("AUDIO").concat(si.filter(function (t) { return t.type === "AUDIO"; })); if (JSON.stringify(all).match(/dts|truehd|mlp/i)) switchCompat("This audio format is not supported on the TV: converting audio\u2026", "remux");
     }
     function recover() { // reconnect at the last known position instead of dropping to the home screen
       if (!P || P.closed) return;
@@ -1047,32 +1072,74 @@
       cc: '<path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM11 11H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z"/>',
       list: '<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/>',
       cpu: '<path d="M9 2v2H7a2 2 0 0 0-2 2v2H3v2h2v4H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h4v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-4h2V8h-2V6a2 2 0 0 0-2-2h-2V2h-2v2h-4V2zM7 6h10v12H7z"/>',
+      more: '<path d="M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>',
       info: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/>',
     };
     function ico(k) { return '<svg viewBox="0 0 24 24" width="40" height="40" fill="currentColor">' + ICO[k] + "</svg>"; }
     function isPaused() { try { return avp.getState() === "PAUSED"; } catch (e) { return false; } }
-    var CTL = [ // focusable control bar (Down from the video): transport, then (series) previous | episodes | next, then labelled pills
-      { id: "b10", icon: function () { return ico("b10"); }, text: function () { return ""; }, act: function () { step(-10000); } },
-      { id: "pp", icon: function () { return ico(isPaused() ? "play" : "pause"); }, text: function () { return ""; }, act: function () { togglePlay(); } },
-      { id: "f10", icon: function () { return ico("f10"); }, text: function () { return ""; }, act: function () { step(10000); } },
-      qi > 0 && { id: "prev", icon: function () { return ico("prev"); }, text: function () { return ""; }, act: function () { goEpisode(-1); } },
-      qi >= 0 && { id: "eps", icon: function () { return ico("list"); }, text: function () { return ""; }, act: function () { openEpisodes(); } },
-      qi >= 0 && qi < queue.length - 1 && { id: "next", icon: function () { return ico("next"); }, text: function () { return ""; }, act: function () { goEpisode(1); } },
-      { id: "over", icon: function () { return ico("over"); }, text: function () { return "Start over"; }, act: function () { P.pending = 0; commitSeek(); toast("Starting over"); } },
-      { id: "aud", icon: function () { return ico("aud"); }, text: function () { return audioName(); }, act: function () { openTracks("audio"); } },
-      { id: "sub", icon: function () { return ico("cc"); }, text: function () { return subName(); }, act: function () { openTracks("sub"); } },
-      { id: "info", icon: function () { return ico("info"); }, text: function () { return "Info"; }, act: function () { showInfo(); } },
-      { id: "compat", icon: function () { return ico("cpu"); }, text: function () { return P && P.compat ? "Compatibility: on" : "No picture? Compatibility"; }, act: function () { switchCompat(); } },
+    function modeName(m) { return m === "remux" ? "Remux" : m ? "Full convert" : "Direct"; }
+    function C(id, icon, label, act) { return { id: id, icon: function () { return icon(); }, text: function () { return ""; }, label: label, act: act }; }
+    var CTL = [ // focusable control bar (Down from the video). Left: transport (play is the primary action). Right: episodes, audio, subtitles, More. Icon-only; the focused one is named in the caption below
+      qi > 0 && C("prev", function () { return ico("prev"); }, function () { return "Previous episode"; }, function () { goEpisode(-1); }),
+      C("b10", function () { return ico("b10"); }, function () { return "Back 10 seconds"; }, function () { step(-10000); }),
+      C("pp", function () { return ico(isPaused() ? "play" : "pause"); }, function () { return isPaused() ? "Play" : "Pause"; }, function () { togglePlay(); }),
+      C("f10", function () { return ico("f10"); }, function () { return "Forward 10 seconds"; }, function () { step(10000); }),
+      qi >= 0 && qi < queue.length - 1 && C("next", function () { return ico("next"); }, function () { return "Next episode"; }, function () { goEpisode(1); }),
+      qi >= 0 && C("eps", function () { return ico("list"); }, function () { return "Episodes"; }, function () { openEpisodes(); }),
+      C("aud", function () { return ico("aud"); }, function () { return "Audio  \u00b7  " + audioName(); }, function () { openTracks("audio"); }),
+      C("sub", function () { return ico("cc"); }, function () { return "Subtitles  \u00b7  " + subName(); }, function () { openTracks("sub"); }),
+      C("more", function () { return ico("more"); }, function () { return "More"; }, function () { openMore(); }),
     ].filter(Boolean);
-    if (live) CTL = CTL.filter(function (c) { return c.id === "pp" || c.id === "aud" || c.id === "info"; });
+    if (live) CTL = CTL.filter(function (c) { return c.id === "pp" || c.id === "aud" || c.id === "more"; });
+    function openMore() { // rarely-used actions live here so the bar stays short
+      var rows = [], idx = 0, panel = el("div", "tpanel");
+      if (!live) rows.push({ label: "Start over", act: function () { P.pending = 0; commitSeek(); toast("Starting over"); } });
+      rows.push({ label: "Info", act: function () { showInfo(); } });
+      rows.push({ label: store.get("zende.tv.fill") === "1" ? "Screen: Fill (cropped)  \u203a  show full picture" : "Screen: Fit  \u203a  fill the screen", act: function () { store.set("zende.tv.fill", store.get("zende.tv.fill") === "1" ? "0" : "1"); P.fillOk = false; applyFill(); toast(store.get("zende.tv.fill") === "1" ? "Fill screen" : "Fit to screen"); } });
+      rows.push({ label: P.diag ? "Hide playback stats" : "Show playback stats", act: function () { P.diag = !P.diag; paintDiag(); } });
+      if (!live) rows.push({ label: "Playback mode: " + modeName(P.compat) + "   \u203a   try " + modeName(!P.compat ? "remux" : P.compat === "remux" ? "on" : false), hint: "Use if it stutters or shows no picture", act: function () { switchCompat(); } });
+      s.appendChild(panel);
+      function close() { panel.parentNode && panel.parentNode.removeChild(panel); screen = playScreen; showOsd(); }
+      function build() {
+        panel.innerHTML = ""; panel.appendChild(el("h3", null, "More"));
+        rows.forEach(function (r, i) { var n = el("div", "trow" + (i === idx ? " focus" : ""), r.label); panel.appendChild(n); });
+        if (rows[idx].hint) panel.appendChild(el("p", "mut", rows[idx].hint));
+      }
+      build();
+      screen = {
+        onKey: function (e) {
+          var k = e.keyCode, d = k === KEY.D ? 1 : k === KEY.U ? -1 : 0;
+          if (d) { idx = Math.max(0, Math.min(rows.length - 1, idx + d)); build(); return true; }
+          if (k === KEY.OK) { var r = rows[idx]; close(); r.act(); return true; }
+          return k === KEY.L || k === KEY.R;
+        },
+        onBack: close,
+      };
+    }
     CTL.forEach(function (c) { c.node = el("span", "ctl"); ctl.appendChild(c.node); });
+    CTL.some(function (c) { if (c.id === "eps" || c.id === "aud") { c.node.style.marginLeft = "auto"; return true; } }); // right-hand group
     function refreshChips() {
       if (!P) return; syncTracks();
+      hint.textContent = P.ctlFocus >= 0 && CTL[P.ctlFocus] ? CTL[P.ctlFocus].label() : HINT0;
       CTL.forEach(function (c, i) {
         var ic = c.icon(), tx = c.text(), key = ic + "|" + tx;
         if (c._k !== key) { c._k = key; c.node.innerHTML = ic; if (tx) c.node.appendChild(el("span", null, tx)); }
-        c.node.className = "ctl " + (tx ? "pill" : "round") + (P.ctlFocus === i ? " focus" : "");
+        c.node.className = "ctl round" + (c.id === "pp" ? " main" : "") + (P.ctlFocus === i ? " focus" : "");
       });
+    }
+    pv.appendChild(pvImg);
+    function pvUpdate(seeking, at, pc) { // seek preview: frame every 5 s made by the server while playback is idle (conversion modes only); stays hidden until it exists
+      var idx = Math.floor(at / 5000), th = P.th || (P.th = {}), e = th[idx];
+      if (!seeking || !P.compat || !P.id) { pv.style.display = "none"; return; }
+      pv.style.left = Math.min(90, Math.max(10, pc)) + "%";
+      if (e && e.u) { pvImg.src = e.u; pv.style.display = "block"; }
+      else if (pvImg.src && !e) pv.style.display = "block";
+      if (e && (e.u || e.loading || Date.now() - e.t < 15000)) return;
+      th[idx] = e = { loading: true, t: Date.now() };
+      var x = new XMLHttpRequest(), pid = P.id; x.open("GET", abs("api/stream/transcode/" + pid + "-t" + ("0000" + idx).slice(-5) + ".jpg"), true); x.responseType = "blob";
+      var tk = store.get("zende.tv.access"); if (tk) x.setRequestHeader("Authorization", "Bearer " + tk);
+      x.onload = function () { e.loading = false; e.t = Date.now(); if (x.status === 200 && P && P.id === pid) { e.u = URL.createObjectURL(x.response); updateBar(); } };
+      x.onerror = function () { e.loading = false; e.t = Date.now(); }; x.send();
     }
     function updateBar() { // scrubber: fill, knob, a time bubble that rides above the knob while seeking, elapsed / remaining under the bar
       var d = P.dur || 0, at = P.pending != null ? P.pending : (P.cur || 0), pc = d ? Math.min(100, Math.max(0, 100 * at / d)) : 0, seeking = P.pending != null;
@@ -1080,8 +1147,33 @@
       tEl.textContent = fmt(at); tRem.textContent = d ? "\u2212" + fmt(d - at) : "";
       track.classList.toggle("seeking", seeking);
       if (seeking) { var sec = Math.abs(P.seekAcc || 0) / 1000, dl = P.seekAcc ? (P.seekAcc < 0 ? "\u2212" : "+") + (sec >= 60 ? Math.floor(sec / 60) + "m" + (sec % 60 ? " " + sec % 60 + "s" : "") : sec + "s") : ""; bubble.textContent = fmt(at); if (dl) bubble.appendChild(el("small", null, dl)); }
+      pvUpdate(seeking, at, pc);
     }
     function togglePlay() { try { var st = avp.getState(); if (st === "PLAYING") { avp.pause(); savePos(); pauseBadge.style.display = "flex"; } else { avp.play(); pauseBadge.style.display = "none"; } } catch (x) {} showOsd(); }
+    function paintDiag() { // stats panel (Controls > Stats): what the player is doing right now, to tell network, TV and server apart
+      if (!P || !P.diag) { diagEl.style.display = "none"; return; }
+      var v = {}; try { (avp.getCurrentStreamInfo() || []).forEach(function (t) { if (t.type === "VIDEO") { try { v = JSON.parse(t.extra_info); } catch (e) {} } }); } catch (e) {}
+      var mode = P.compat === "remux" ? "Remux (video copied)" : P.compat ? "Full convert (H.264)" : "Direct play", br = parseInt(v.Bit_rate || v.bit_rate || v.bitrate, 10);
+      var stall = (P.stallMs || 0) + (P.stallAt ? Date.now() - P.stallAt : 0);
+      diagEl.textContent = ""; [["Mode", mode], ["Video", (v.Width && v.Height ? v.Width + "\u00d7" + v.Height : "?") + (br ? "  " + (br / 1e6).toFixed(1) + " Mbps" : "") + (v.fourCC ? "  " + v.fourCC : "")], ["Start-up", P.startupMs ? (P.startupMs / 1000).toFixed(1) + " s" : "\u2026"], ["Stalls", (P.stalls || 0) + "  (" + (stall / 1000).toFixed(1) + " s)"], ["Position", fmt(P.cur || 0) + " / " + fmt(P.dur || 0)]].forEach(function (r) { diagEl.appendChild(el("div", null, r[0] + ": " + r[1])); });
+      diagEl.style.display = "block";
+    }
+    function upNext() { // last 30 s of an episode: "Next episode" card (OK plays it now); 90 s out, get the next one's session (and conversion) ready
+      if (!P || live || qi < 0 || qi >= queue.length - 1 || !P.dur || !P.cur) { P && (P.upNext = false); nextEl.style.display = "none"; return; }
+      var left = P.dur - P.cur, n = queue[qi + 1];
+      if (left < 90000 && !warm[n.url] && !P.warmed) {
+        P.warmed = true; var pf = loadPref(); warm[n.url] = req("POST", "api/stream/session", sessBody(n));
+        warm[n.url].then(function (r) { if (!pf.compat || !r || !r.id) return; var m = pf.compat === "remux" ? "remux" : true;
+          req("PATCH", "api/stream/session/" + r.id, { selectedAudioIndex: 0 }).then(function () { return fetchSession(r.id, m); }).then(function (d) { var pu = abs(d.playbackUrl); ping(pu); ping(pu.replace(/\.m3u8.*$/, "-000000.ts"), true); }); }, function () {});
+      }
+      P.upNext = left < 30000 && left > 0 && !P.skipTo; nextEl.textContent = "Next episode  \u2022  OK"; nextEl.style.display = P.upNext ? "block" : "none";
+    }
+    function zapTo(c) { var n = {}; for (var k in c) n[k] = c[k]; stop(false); play(n); }
+    function zapStep(d) { loadZap().then(function (l) { if (!l.length || !P || P.closed) return; var i = -1; l.forEach(function (x, j) { if (x.url === ch.url) i = j; }); zapTo(l[(i + d + l.length) % l.length]); }); }
+    function zapDigit(dg) { // type a channel number (position in your favourites); 0 alone = previous channel
+      P.num = (P.num || "") + dg; numEl.textContent = P.num; numEl.style.display = "block"; clearTimeout(P.numT);
+      P.numT = setTimeout(function () { var n = parseInt(P.num, 10); P.num = ""; numEl.style.display = "none"; if (!n) return zap.last ? zapTo(zap.last) : toast("No previous channel"); loadZap().then(function (l) { if (!P || P.closed) return; if (l[n - 1]) zapTo(l[n - 1]); else toast("No channel " + n + " in your favourites"); }); }, 1800);
+    }
     function startEp(n) { var c = {}; for (var k in n) c[k] = n[k]; c.noResume = true; stop(false); play(c); }
     function goEpisode(d) { var n = queue[qi + d]; if (n) startEp(n); }
     function openEpisodes() { // season switcher (Left/Right) over a vertical episode list (Up/Down), like the website
@@ -1178,14 +1270,16 @@
       }
     }
     function savePos() { if (!live && P && P.id && P.cur > 5000) req("POST", "api/user/playback-position", { sessionId: P.id, positionSeconds: P.cur / 1000 }).catch(function () {}); }
-    function commitSeek() { var t = P.pending; P.pending = null; if (t == null) return; dbg("seek ->", t, "from", P.cur); spin.style.display = "block"; try { avp.seekTo(t, function () { P.cur = t; spin.style.display = "none"; }, function () { spin.style.display = "none"; }); } catch (e) { spin.style.display = "none"; } }
-    function step(deltaMs) { // debounce: accumulate remote presses, one seek after the user stops; hold the key to go faster
-      var dir = deltaMs < 0 ? -1 : 1, mag = Math.abs(deltaMs);
-      P.run = (P.runDir === dir ? (P.run || 0) + 1 : 1); P.runDir = dir; if (mag < 60000) mag = P.run > 12 ? 60000 : P.run > 5 ? 30000 : 10000;
-      var base = P.pending != null ? P.pending : (P.cur || 0);
+    function commitSeek() { var t = P.pending; P.pending = null; if (t == null) return; P.lastTarget = t; P.lastTargetAt = Date.now(); dbg("seek ->", t, "from", P.cur); spin.style.display = "block"; try { avp.seekTo(t, function () { P.cur = t; spin.style.display = "none"; }, function () { spin.style.display = "none"; }); } catch (e) { spin.style.display = "none"; } }
+    function step(deltaMs) { // debounce: accumulate remote presses, one seek after the user stops; hold/keep tapping to go faster
+      var dir = deltaMs < 0 ? -1 : 1, mag = Math.abs(deltaMs), now = Date.now();
+      P.run = (P.runDir === dir && now - (P.lastPress || 0) < 1500 ? (P.run || 0) + 1 : 1); P.runDir = dir; P.lastPress = now;
+      if (mag < 60000) mag = P.run > 12 ? 60000 : P.run > 5 ? 30000 : 10000;
+      // the player's position lags a just-issued seek, so keep counting from the last target instead of P.cur
+      var base = P.pending != null ? P.pending : (P.lastTarget != null && now - P.lastTargetAt < 3000 ? P.lastTarget : (P.cur || 0));
       if (P.seekAcc == null) P.seekAcc = 0; P.seekAcc += dir * mag;
       P.pending = Math.min(Math.max(0, base + dir * mag), Math.max(0, P.dur - 2000)); showOsd(); updateBar();
-      clearTimeout(P.seekT); P.seekT = setTimeout(function () { commitSeek(); P.run = 0; P.seekAcc = null; updateBar(); }, 700);
+      clearTimeout(P.seekT); P.seekT = setTimeout(function () { commitSeek(); P.seekAcc = null; updateBar(); }, 1100);
     }
     function cycleAudio() { // Up on the remote: next audio track (language shown in a toast)
       try {
@@ -1281,7 +1375,7 @@
     }
     function stop(back) {
       if (!P || P.closed) return; savePos(); P.closed = true;
-      [P.osdT, P.seekT].forEach(clearTimeout); [P.saveT, P.tickT].forEach(clearInterval);
+      [P.osdT, P.seekT, P.numT].forEach(clearTimeout); [P.saveT, P.tickT].forEach(clearInterval);
       try { avp.stop(); avp.close(); } catch (e) {}
       $av.style.display = "none"; document.documentElement.classList.remove("playing"); document.body.classList.remove("playing"); P = null; if (back) home();
     }
@@ -1295,6 +1389,10 @@
           if (k === KEY.OK) { CTL[P.ctlFocus].act(); refreshChips(); return true; }
           if (k === KEY.STOP) { stop(true); return true; }
         }
+        if (k === KEY.OK && P.upNext) { goEpisode(1); return true; }
+        if (live && ((k >= 48 && k <= 57) || (k >= 96 && k <= 105))) { zapDigit(String(k >= 96 ? k - 96 : k - 48)); return true; }
+        if (live && (k === 427 || k === 428)) { zapStep(k === 427 ? 1 : -1); return true; }
+        if (live && k === 10190) { if (zap.last) zapTo(zap.last); else toast("No previous channel"); return true; }
         if (k === KEY.OK && P.skipTo) { var to = P.skipTo; P.skipTo = 0; skipBtn.style.display = "none"; spin.style.display = "block"; try { avp.seekTo(to, function () { P.cur = to; spin.style.display = "none"; }, function () { spin.style.display = "none"; }); } catch (x) { spin.style.display = "none"; } return true; }
         if (k === KEY.OK || k === KEY.PP || k === KEY.PLAY || k === KEY.PAUSE) { togglePlay(); return true; }
         if (live && (k === KEY.R || k === KEY.L || k === KEY.FF || k === KEY.RW)) { showOsd(); return true; }

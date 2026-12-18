@@ -4,7 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val dotenv = rootProject.file(".env").takeIf { it.isFile }?.readLines()
+// android/.env wins; otherwise the repo-level .env (shared with the Tizen build) supplies ZENDE_TV_URL
+val dotenv = listOf(rootProject.file(".env"), rootProject.file("../.env")).firstOrNull { it.isFile && it.readText().contains("ZENDE_") }?.readLines()
     ?.mapNotNull { line ->
         line.trim().takeIf { it.isNotEmpty() && !it.startsWith("#") }
             ?.split("=", limit = 2)

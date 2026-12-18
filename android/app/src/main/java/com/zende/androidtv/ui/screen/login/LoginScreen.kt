@@ -50,7 +50,7 @@ fun LoginScreen(pair: PairSession?, busy: Boolean, error: String?, onLogin: (Str
     var password by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(Canvas)) {
         Text("☼", color = Muted, fontSize = 18.sp, modifier = Modifier.align(Alignment.TopEnd).padding(24.dp))
-        Column(Modifier.width(520.dp).align(Alignment.TopCenter).padding(top = 62.dp)) {
+        Column(Modifier.width(720.dp).align(Alignment.TopCenter).padding(top = 62.dp)) {
             Text("ZENDE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Text("Sign in", color = Ink, fontSize = 29.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
             Text("Enter your account details to continue, or scan the QR code with your phone.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
@@ -60,7 +60,7 @@ fun LoginScreen(pair: PairSession?, busy: Boolean, error: String?, onLogin: (Str
                     Text("SIGN IN WITH PHONE", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("Scan with a phone already signed in to Zende, then approve this TV.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.Top) {
-                        Box(Modifier.size(270.dp).background(SurfaceRaised, RoundedCornerShape(14.dp)).padding(13.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(380.dp).background(SurfaceRaised, RoundedCornerShape(14.dp)).padding(13.dp), contentAlignment = Alignment.Center) {
                             pair?.verificationUri?.let { uri -> Image(qrCode(uri).asImageBitmap(), "Sign-in QR code", Modifier.fillMaxSize()) }
                         }
                         Column(Modifier.padding(start = 18.dp, top = 4.dp)) {

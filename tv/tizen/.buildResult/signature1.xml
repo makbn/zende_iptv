@@ -4,23 +4,28 @@
 <SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"></SignatureMethod>
 <Reference URI="app.js">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>1XJ0bGGh5Y8cqcqNsrcWyIC47AQLI5RqrbSd1uQBlCf7iyN+pvMKjHqJ0wAZix++rvSj7uCfOqWK
-i0cyOoG8Bw==</DigestValue>
+<DigestValue>tuGacdYC5Ic93xSvmz4n5tnnoQIa3A39FHbDFh6jmQBREzN6OsoxuzP4pcJHe+pMsByRqciIZ6Ko
+WKyRrXrPew==</DigestValue>
 </Reference>
 <Reference URI="author-signature.xml">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>+oCFo9D64bCUzBjTPIloNyvDlHqdN7DS+3G/m9GP59UjCLc0E8uZxyUl1yOx4l+lOFQDqMZSkpFZ
-vQYlWc6cqw==</DigestValue>
+<DigestValue>7bQPMBuejr6ijrYghl9dWq8YKIjV13bGo2/WQ1RzizhYNipidRvQcsOAVENcR1t+tibiY+w8fLa2
+nWNEK43wfw==</DigestValue>
 </Reference>
 <Reference URI="config.xml">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>C690TeJIwhWMnrEP3wjrMF7I3p4OzB+9lfxNXGPlJHciNE3hrCjI0FS7i7JRx5ItEdypZ3lnQaqB
-x2UbXsqd/A==</DigestValue>
+<DigestValue>H/pIs3U/dUlJtY964MfMSpekqXowTYLlOx2qmIIhgzTVRPFcGAMGJ11m9BRImcOXPKpa/57CVPlW
+biVc3/WXdQ==</DigestValue>
 </Reference>
 <Reference URI="configured-server.js">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>F54JTGUvXjIZPkoocXke5saBdLybAz0Dn3FwOLAGcQsNtR1Ms529QKSvU5OQcv9K20LIc8ZAQTfY
-Jm3lR8X/yw==</DigestValue>
+<DigestValue>ayI3lLMrQT2KNCCds41Idq35iuC9qhlPYy330/0fBBAkW0YDMYrQQ1BrEaUjsskBbfm4LsOZEYuW
+5n5lre970A==</DigestValue>
+</Reference>
+<Reference URI="hls.min.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>yiuu1qUWP6u4jOyav6Pfnjrluji/KVkLli7eTy43Jr3wmwHrQ72c577qWk8fnIwDlQcpDJbi1lgq
+nOTulx3SEQ==</DigestValue>
 </Reference>
 <Reference URI="icon.png">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
@@ -29,13 +34,23 @@ oBq30CMPIg==</DigestValue>
 </Reference>
 <Reference URI="index.html">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>Xm+eHm95zoMZxQv56sJYARjtmJs9PixFBAr8WWC+S9BZzLmL/mWgj0wkactLkDH1IDQFN5tWMxOq
-GkHwm7xV9g==</DigestValue>
+<DigestValue>7qizcIHdUC8SZk+zYH70BTeRo97nqCVvqoz9JnqeHo7quLKDW7Wyz3H9GyzAj+esOSzWWQmhpsnb
+Nm9BdNxwYQ==</DigestValue>
+</Reference>
+<Reference URI="logo.png">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>VblUvY0+DL+Z/y45Q4L5MsLFbPR9ddZ79+ZdV2EA2ovF5shp0wAEnUjXzehBrtT2czYb0Dzq2VAz
+HHmziJyjqA==</DigestValue>
+</Reference>
+<Reference URI="qrcode.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>K0lYrsz0aEkpUuvFglUXQTLSzK5OOT4HMO5FAIyGK/EHIuMoGSDd7NYrLrAnp/IirYF5LTnR2RLI
+0IpXLCERTQ==</DigestValue>
 </Reference>
 <Reference URI="styles.css">
 <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
-<DigestValue>yrpgbJputnigrrlJOvNSquJiPwghx6luxdImVk7UDtdhmfymbkURevR8i8zclC8tI1qTUvXIpXuO
-H4Q6RHwkSA==</DigestValue>
+<DigestValue>STSU/AI93tY39SblHDoUkzmgBIaIVJ17LN+TfiC5auKZgY1HQnypgvpZ5EiOUfFuc1Y3duI8DARp
+6C+qSEHn+A==</DigestValue>
 </Reference>
 <Reference URI="#prop">
 <Transforms>
@@ -47,11 +62,11 @@ GyvKX9Snig==</DigestValue>
 </Reference>
 </SignedInfo>
 <SignatureValue>
-IhYjLEnn1jhc4sAegJj8RhhRmfjw9PgeNitay+maB+sVeVm+5Zq0BQ8yUJfShjflibDJiHJ/kQgt
-LIt7/YSjwKTjIlM6Bn7lv36dqf0z97AxvYYnx/dN4ohFWwFuK4FenM8vi2C2+ecRmw5swS/6Ryvr
-A9Gp/xSz8lH+wZWpS1K4lp9gwfm/Ce2nZ+m9DcsQNQMqsBP39v97npmrr++bschUsCHB7/6gQ3Rj
-itXwkpoqF8pqwjxB4mR6HH67kxMrGKlGBaC/CO6OzB2IbQE60d0peH1MIdr6sF3Wmsc4l62Z3aNi
-e/PtgI2fohhvKjM4DClTHW9pDTZ+odQRImsvzg==
+0/oN7xs8yNv8d5tVPG7d2XUhHPUqBDPTk3wfP7Qe+UEroLo5N78C3c5HFS3PsSqWaXGO3Y92AL3A
+GdMmoVsZaXlmf7kFKkmj7QlgX0L/Q0t3a3J3LQdDJc7EVftA91P0e7fREQms/fjF8W29nQYKisbM
+6Rgsrmq+eIo03jFux0dQ++Dc5wYGSkaNxy4HRgEkhczOxZM68U/lB2SppoR+BKeE3PAS2e4wRqZB
+jvsOZX9Ao1TnhjeNrE6AOrhrL7+F/7usgrfRGNBlt0QlWROp6HYLoV2+f1YiC3LVGg7857N9or7f
+LZywrr0hQt28yLn56lYbX6BeVclXUgQ/c/V18w==
 </SignatureValue>
 <KeyInfo>
 <X509Data>

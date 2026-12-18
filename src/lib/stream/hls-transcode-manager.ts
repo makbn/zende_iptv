@@ -12,6 +12,7 @@ import {
   TRANSCODE_HLS_CHUNK_SEGMENTS,
   TRANSCODE_HLS_SEGMENT_SECONDS,
 } from "@/lib/stream/progressive-transcode";
+import { yieldSeekThumbs } from "@/lib/stream/seek-thumbs";
 import { probeUpstreamVideoColor } from "@/lib/stream/video-color-probe";
 import type { HdrToneMapKind } from "@/lib/stream/video-color-probe";
 
@@ -33,6 +34,14 @@ type HlsJob = {
   idleTimer: ReturnType<typeof setTimeout> | null;
   stderrTail: string;
 };
+
+/** Spawned ffmpeg jobs still running — thumbnails must not share the upstream slot with them. */
+const liveJobs = new Set<HlsJob>();
+
+export function sessionTranscodeBusy(sessionId: string): boolean {
+  for (const job of liveJobs) if (job.sessionId === sessionId) return true;
+  return false;
+}
 
 const globalJobs = globalThis as typeof globalThis & {
   __zendeHlsTranscodeJobs?: Map<string, Promise<HlsJob>>;
@@ -136,6 +145,7 @@ async function startJob(
   segmentCount: number | undefined,
   audioTrackIndex: number,
   enableHdrToneMap: boolean,
+  videoCopy: boolean,
 ): Promise<HlsJob> {
   assertSessionId(sessionId);
   const hdrToneMapKind = await resolveHdrToneMapKind(
@@ -166,6 +176,7 @@ async function startJob(
         ...(segmentCount ? { startSegment, segmentCount } : { startSegment }),
         audioTrackIndex,
         hdrToneMapKind,
+        videoCopy,
       },
     ),
     { stdio: ["ignore", "ignore", "pipe"], detached: false },
@@ -185,6 +196,7 @@ async function startJob(
     idleTimer: null,
     stderrTail: "",
   };
+  liveJobs.add(job);
   proc.stderr.on("data", (chunk: Buffer) => {
     job.stderrTail = (job.stderrTail + chunk.toString("utf8")).slice(-4000);
   });
@@ -201,6 +213,7 @@ async function startJob(
     });
   });
   proc.once("error", (error) => {
+    liveJobs.delete(job);
     job.process = null;
     job.stderrTail = error.message;
     log.error("segmented compatibility transcode failed to start", {
@@ -210,6 +223,7 @@ async function startJob(
     });
   });
   proc.once("close", (code, signal) => {
+    liveJobs.delete(job);
     job.process = null;
     log.info("segmented compatibility transcode stopped", {
       sessionId,
@@ -255,11 +269,14 @@ export async function ensureHlsTranscodeJob(input: {
    * fast scale-only compatibility path unless the client enables it.
    */
   enableHdrToneMap?: boolean;
+  /** Remux: keep the source video stream, convert only audio. */
+  videoCopy?: boolean;
 }): Promise<HlsJob> {
   assertSessionId(input.sessionId);
   const audioTrackIndex = Math.max(0, Math.floor(input.audioTrackIndex ?? 0));
-  const enableHdrToneMap = Boolean(input.enableHdrToneMap);
-  const hdrKey = enableHdrToneMap ? "hdr" : "fast";
+  const videoCopy = Boolean(input.videoCopy);
+  const enableHdrToneMap = !videoCopy && Boolean(input.enableHdrToneMap);
+  const hdrKey = videoCopy ? "copy" : enableHdrToneMap ? "hdr" : "fast";
   const finiteVod =
     input.durationSeconds != null &&
     Number.isFinite(input.durationSeconds) &&
@@ -306,15 +323,18 @@ export async function ensureHlsTranscodeJob(input: {
 
   let pending = jobs.get(key);
   if (!pending) {
-    pending = startJob(
-      key,
-      input.sessionId,
-      input.inputUrl,
-      input.internalHeaders,
-      startSegment,
-      segmentCount,
-      audioTrackIndex,
-      enableHdrToneMap,
+    pending = yieldSeekThumbs(input.sessionId).then(() =>
+      startJob(
+        key,
+        input.sessionId,
+        input.inputUrl,
+        input.internalHeaders,
+        startSegment,
+        segmentCount,
+        audioTrackIndex,
+        enableHdrToneMap,
+        videoCopy,
+      ),
     );
     jobs.set(key, pending);
     pending.catch(() => jobs.delete(key));

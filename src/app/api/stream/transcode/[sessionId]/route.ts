@@ -4,10 +4,15 @@ import {
   ensureHlsTranscodeJob,
   readHlsPlaylist,
   readHlsSegment,
+  sessionTranscodeBusy,
 } from "@/lib/stream/hls-transcode-manager";
 import { internalRelayFfmpegHeadersBlock } from "@/lib/stream/internal-relay-request";
 import { isProgressiveMediaUrl } from "@/lib/stream/playback-url";
-import { buildProgressiveVodPlaylist } from "@/lib/stream/progressive-transcode";
+import {
+  buildProgressiveVodPlaylist,
+  TRANSCODE_HLS_SEGMENT_SECONDS,
+} from "@/lib/stream/progressive-transcode";
+import { kickSeekThumbs, readSeekThumb } from "@/lib/stream/seek-thumbs";
 import { touchSession } from "@/lib/stream/stream-session-store";
 import { authorizeStreamSession } from "@/lib/stream/stream-session-auth";
 
@@ -19,6 +24,7 @@ const log = createServerLogger("api.stream.transcode");
 function parseAsset(raw: string):
   | { kind: "playlist"; sessionId: string }
   | { kind: "segment"; sessionId: string; segmentNumber: string }
+  | { kind: "thumb"; sessionId: string; index: number }
   | null {
   const playlist = /^([A-Za-z0-9_-]{8,128})\.m3u8$/.exec(raw);
   if (playlist) return { kind: "playlist", sessionId: playlist[1]! };
@@ -29,6 +35,10 @@ function parseAsset(raw: string):
       sessionId: segment[1]!,
       segmentNumber: segment[2]!,
     };
+  }
+  const thumb = /^([A-Za-z0-9_-]{8,128})-t(\d{5})\.jpg$/.exec(raw);
+  if (thumb) {
+    return { kind: "thumb", sessionId: thumb[1]!, index: Number(thumb[2]) };
   }
   return null;
 }
@@ -73,6 +83,13 @@ export async function GET(
   );
   const requestUrl = new URL(request.url);
   const hdrQuery = requestUrl.searchParams.get("hdr");
+  // Remux mode (`v=copy`): remember it on the session like hdr so relative segment URLs keep it.
+  const vQuery = requestUrl.searchParams.get("v");
+  const videoCopy = vQuery != null ? vQuery === "copy" : session.meta.videoCopy === true;
+  if (vQuery != null && session.meta.videoCopy !== videoCopy) {
+    session.meta = { ...session.meta, videoCopy };
+    await persistSessionPlaybackMeta(asset.sessionId, session.meta).catch(() => undefined);
+  }
   let enableHdrToneMap = session.meta.hdrToneMap === true;
   if (hdrQuery === "1" || hdrQuery === "true") enableHdrToneMap = true;
   else if (hdrQuery === "0" || hdrQuery === "false") enableHdrToneMap = false;
@@ -83,6 +100,14 @@ export async function GET(
     const meta = { ...session.meta, hdrToneMap: enableHdrToneMap };
     session.meta = meta;
     await persistSessionPlaybackMeta(asset.sessionId, meta).catch(() => undefined);
+  }
+
+  if (asset.kind === "thumb") {
+    const jpg = await readSeekThumb(asset.sessionId, asset.index);
+    if (!jpg) return new Response(null, { status: 404 });
+    return new Response(new Uint8Array(jpg), {
+      headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" },
+    });
   }
 
   try {
@@ -109,6 +134,7 @@ export async function GET(
       internalHeaders: internalRelayFfmpegHeadersBlock(),
       audioTrackIndex,
       enableHdrToneMap,
+      videoCopy,
       ...(asset.kind === "segment" && durationSeconds
         ? {
             durationSeconds,
@@ -118,6 +144,16 @@ export async function GET(
     });
 
     if (asset.kind === "segment") {
+      if (durationSeconds) {
+        kickSeekThumbs({
+          sessionId: asset.sessionId,
+          inputUrl,
+          internalHeaders: internalRelayFfmpegHeadersBlock(),
+          durationSeconds,
+          focusSeconds: Number(asset.segmentNumber) * TRANSCODE_HLS_SEGMENT_SECONDS,
+          isBusy: () => sessionTranscodeBusy(asset.sessionId),
+        });
+      }
       const body = await readHlsSegment(job, asset.segmentNumber);
       if (!body) return new Response(null, { status: 404 });
       if (Number(asset.segmentNumber) < 3 || Number(asset.segmentNumber) % 10 === 0) {

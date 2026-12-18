@@ -11,10 +11,10 @@ class ChannelApi(factory: ZendeApiFactory) : BaseApi(factory) {
         service.heroMetadata(channel.displayTitle, if (channel.isSeries) "tv" else "movie", channel.providerChannelId, channel.homeMetadata?.year).metadata
     }
     suspend fun catalog(filters: CatalogFilters = CatalogFilters(), offset: Int = 0) = execute {
-        service.catalog(filters.type, filters.query.takeIf(String::isNotBlank), filters.category, filters.language, filters.country, filters.year, offset = offset)
+        service.catalog(filters.type, filters.query.takeIf(String::isNotBlank), filters.category, filters.language, filters.country, filters.year, filters.group, filters.minImdbRating, offset = offset)
     }
-    suspend fun guide(query: String = "", preferred: List<PreferredGuideChannel> = emptyList()) = execute {
-        service.guide(GuideRequest(query = query, preferred = preferred))
+    suspend fun guide(query: String = "", preferred: List<PreferredGuideChannel> = emptyList(), limit: Int = 48) = execute {
+        service.guide(GuideRequest(query = query, preferred = preferred, limit = limit))
     }
     suspend fun createStream(request: StreamSessionRequest) = execute { service.createStream(request) }
     suspend fun createStream(channel: com.zende.androidtv.model.Channel) = createStream(

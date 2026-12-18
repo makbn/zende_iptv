@@ -73,6 +73,8 @@ export type PlaybackSessionMeta = {
    * Default / unset = off (relay-friendly, no extra CPU color grade).
    */
   hdrToneMap?: boolean;
+  /** Remux mode: compatibility transcoder copies the video stream, converting only audio. */
+  videoCopy?: boolean;
 };
 
 function parseNeighbor(raw: unknown): PlaybackNeighborRef | undefined {
@@ -190,6 +192,9 @@ export function parsePlaybackSessionMeta(raw: string | null | undefined): Playba
       ...(audioTracks !== undefined ? { audioTracks } : {}),
       ...(selectedAudioIndex !== undefined ? { selectedAudioIndex } : {}),
       ...(hdrToneMap !== undefined ? { hdrToneMap } : {}),
+      ...(typeof (o as { videoCopy?: unknown }).videoCopy === "boolean"
+        ? { videoCopy: (o as { videoCopy: boolean }).videoCopy }
+        : {}),
       ...(o.previous ? { previous: parseNeighbor(o.previous) } : {}),
       ...(o.next ? { next: parseNeighbor(o.next) } : {}),
     };
@@ -286,6 +291,7 @@ export function serializePlaybackSessionMeta(meta: PlaybackSessionMeta): string 
     clean.selectedAudioIndex = Math.floor(meta.selectedAudioIndex);
   }
   if (meta.hdrToneMap != null) clean.hdrToneMap = Boolean(meta.hdrToneMap);
+  if (meta.videoCopy != null) clean.videoCopy = Boolean(meta.videoCopy);
   return JSON.stringify(clean);
 }
 

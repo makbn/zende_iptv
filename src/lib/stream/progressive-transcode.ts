@@ -14,6 +14,8 @@ type ProgressiveTranscodeWindow = {
    * Leave unset/null for ordinary SDR so colors are not remapped.
    */
   hdrToneMapKind?: "pq" | "hlg" | "bt2020" | null;
+  /** Remux: copy the video stream untouched (only audio is converted to AAC). */
+  videoCopy?: boolean;
 };
 
 /** Plain downscale for SDR sources — no color remapping. */
@@ -102,6 +104,7 @@ export function buildProgressiveTranscodeArgs(
   const hdrKind = window?.hdrToneMapKind ?? null;
   const startSeconds = startSegment * TRANSCODE_HLS_SEGMENT_SECONDS;
   const videoFilter = hdrKind ? buildHdrToneMapVf(hdrKind) : SDR_COMPAT_VF;
+  const videoCopy = window?.videoCopy === true;
   const args = [
     "-hide_banner",
     "-loglevel",
@@ -131,44 +134,50 @@ export function buildProgressiveTranscodeArgs(
     args.push("-t", String(segmentCount * TRANSCODE_HLS_SEGMENT_SECONDS));
   }
   args.push("-map", "0:v:0", `-map`, `0:a:${audioTrackIndex}?`, "-sn", "-dn");
+  // shortcut: copied video cuts segments on source keyframes, so seeks in remux mode are approximate.
+  if (videoCopy) args.push("-c:v", "copy");
+  else {
+    args.push(
+      "-c:v",
+      "libx264",
+      "-preset",
+      "superfast",
+      "-tune",
+      "zerolatency",
+      "-profile:v",
+      "main",
+      "-level:v",
+      "4.2",
+      "-crf",
+      "25",
+      "-vf",
+      videoFilter,
+      "-maxrate",
+      "10M",
+      "-bufsize",
+      "20M",
+      "-pix_fmt",
+      "yuv420p",
+      // Tag Rec.709 limited so TV WebViews do not guess BT.601 / full-range.
+      "-color_primaries",
+      "bt709",
+      "-color_trc",
+      "bt709",
+      "-colorspace",
+      "bt709",
+      "-color_range",
+      "tv",
+      // Do not let FFmpeg's automatic CFR mode manufacture duplicate frames
+      // for variable- or fractional-rate movie sources.
+      "-fps_mode:v",
+      "passthrough",
+      "-sc_threshold",
+      "0",
+      "-force_key_frames",
+      "expr:gte(t,n_forced*4)"
+    );
+  }
   args.push(
-    "-c:v",
-    "libx264",
-    "-preset",
-    "superfast",
-    "-tune",
-    "zerolatency",
-    "-profile:v",
-    "main",
-    "-level:v",
-    "4.2",
-    "-crf",
-    "25",
-    "-vf",
-    videoFilter,
-    "-maxrate",
-    "10M",
-    "-bufsize",
-    "20M",
-    "-pix_fmt",
-    "yuv420p",
-    // Tag Rec.709 limited so TV WebViews do not guess BT.601 / full-range.
-    "-color_primaries",
-    "bt709",
-    "-color_trc",
-    "bt709",
-    "-colorspace",
-    "bt709",
-    "-color_range",
-    "tv",
-    // Do not let FFmpeg's automatic CFR mode manufacture duplicate frames
-    // for variable- or fractional-rate movie sources.
-    "-fps_mode:v",
-    "passthrough",
-    "-sc_threshold",
-    "0",
-    "-force_key_frames",
-    "expr:gte(t,n_forced*4)",
     "-c:a",
     "aac",
     "-b:a",

@@ -122,7 +122,10 @@ export async function GET(
     /Tizen/i.test(request.headers.get("user-agent") ?? "");
   // The native AVPlay app opts in explicitly: it switches audio/subtitle tracks itself, so a
   // server remux would only drop HDR and add a slow encode. Browsers keep the old behaviour.
-  const nativeAvplay = request.headers.get("x-zende-client") === "avplay";
+  const clientTag = request.headers.get("x-zende-client");
+  const nativeAvplay = clientTag === "avplay";
+  // Tizen compatibility button: "avplay-remux" copies video, "avplay-compat" fully transcodes.
+  const transcodeMode = clientTag === "avplay-remux" ? "copy" : clientTag === "avplay-compat" ? "full" : null;
   const needsBrowserTranscode =
     mode === "progressive" &&
     !nativeAvplay &&
@@ -152,9 +155,13 @@ export async function GET(
       historyKey,
       resumePositionSeconds,
       playbackUrl: needsBrowserTranscode
-        ? selectedAudioIndex != null
-          ? `/api/stream/transcode/${id}.m3u8?a=${selectedAudioIndex}`
-          : `/api/stream/transcode/${id}.m3u8`
+        ? `/api/stream/transcode/${id}.m3u8${[
+            selectedAudioIndex != null ? `a=${selectedAudioIndex}` : "",
+            transcodeMode ? `v=${transcodeMode}` : "",
+          ]
+            .filter(Boolean)
+            .map((q, i) => (i ? "&" : "?") + q)
+            .join("")}`
         : `/api/stream/proxy/${id}${ext}`,
       playbackMode: needsBrowserTranscode ? "hls" : mode,
       transcoded: needsBrowserTranscode,

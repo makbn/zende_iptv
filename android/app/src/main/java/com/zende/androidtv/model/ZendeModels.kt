@@ -54,7 +54,19 @@ data class MediaMetadata(
     val overview: String? = null,
     val imdbId: String? = null,
     val tmdbId: String? = null,
+    val runtimeMinutes: Int? = null,
+    val durationSeconds: Double? = null,
+    val tagline: String? = null,
+    val genres: List<String> = emptyList(),
+    val scores: List<MediaScore> = emptyList(),
+    val cast: List<MediaCast> = emptyList(),
 )
+
+@Serializable
+data class MediaScore(val source: String = "", val value: Double = 0.0, val max: Double? = null, val votes: Long? = null)
+
+@Serializable
+data class MediaCast(val name: String = "", val character: String? = null, val profileUrl: String? = null)
 
 @Serializable
 data class HeroMetadataResponse(val metadata: MediaMetadata? = null)
@@ -102,7 +114,7 @@ data class HomeShelves(
 )
 
 @Serializable
-data class Facet(val key: String = "", val label: String = "", val count: Int = 0)
+data class Facet(val key: String = "", val label: String = "", val count: Int = 0, val name: String = "")
 
 @Serializable
 data class RatingFacet(val min: Double = 0.0, val count: Int = 0)
@@ -113,6 +125,7 @@ data class CatalogFacets(
     val languages: List<Facet> = emptyList(),
     val countries: List<Facet> = emptyList(),
     val years: List<Facet> = emptyList(),
+    val groups: List<Facet> = emptyList(),
     val ratings: List<RatingFacet> = emptyList(),
 )
 
@@ -152,10 +165,11 @@ data class GuideProgram(
     val description: String? = null,
     val startMs: Long = 0,
     val stopMs: Long = 0,
+    val matched: Boolean = false,
 )
 
 @Serializable
-data class GuideRow(val channel: Channel = Channel(), val programmes: List<GuideProgram> = emptyList())
+data class GuideRow(val channel: Channel = Channel(), val programmes: List<GuideProgram> = emptyList(), val matchCount: Int = 0)
 
 @Serializable
 data class GuideResponse(val results: List<GuideRow> = emptyList())
@@ -346,8 +360,24 @@ data class CatalogFilters(
     val language: String? = null,
     val country: String? = null,
     val year: String? = null,
+    val group: String? = null,
+    val minImdbRating: String? = null,
 )
 
 enum class Destination(val label: String) {
     Home("Home"), Library("Library"), Favorites("Favorites"), Discover("Discover"), Recordings("Recordings")
 }
+
+@Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+
+@Serializable
+data class ParentalState(
+    val enabled: Boolean = false,
+    val canManage: Boolean = false,
+    val hasPin: Boolean = false,
+    val hiddenPatterns: List<String> = emptyList(),
+)
+
+@Serializable
+data class ParentalPatch(val enabled: Boolean, val hiddenPatterns: List<String>, val pin: String? = null)

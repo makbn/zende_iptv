@@ -32,6 +32,8 @@ data class PlaybackLaunch(
     val previous: PlaybackNeighborRef? = null,
     val next: PlaybackNeighborRef? = null,
     val episodes: List<PlaybackEpisodeRef> = emptyList(),
+    /** "Start over": ignore the saved position. */
+    val noResume: Boolean = false,
 ) {
     val isVod: Boolean get() = contentKind == "movie" || contentKind == "episode"
 
@@ -120,6 +122,20 @@ data class PlaybackLaunch(
     }
 }
 
+/** What the player needs once the server has prepared the stream (the player screen opens first and waits for this). */
+data class PlaybackReady(
+    val url: String,
+    val contentType: String,
+    val token: String?,
+    val cookies: String?,
+    val launch: PlaybackLaunch?,
+    val error: String? = null,
+)
+
 object PlaybackHandoff {
     var launch: PlaybackLaunch? = null
+    /** Set when the stream is ready; the player screen is already visible, showing a loader, until then. */
+    val ready = kotlinx.coroutines.flow.MutableStateFlow<PlaybackReady?>(null)
+    /** Called if the player screen is closed before the stream was ready. */
+    var onCancel: (() -> Unit)? = null
 }
